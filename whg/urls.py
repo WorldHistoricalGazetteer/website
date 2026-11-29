@@ -50,10 +50,18 @@ def serve_cdnfallbacks(request, path):
 
 
 def trigger_error(request):
+    """Raise a test error so the GlitchTip/Zulip alert path can be exercised.
+
+    Staff only, and a plain 404 for everyone else: this route used to be open to any
+    visitor, who could fire alerts at will, and it printed the DSN to the container log.
+    The DSN is no longer logged.
+    """
+    from django.http import Http404
+    user = getattr(request, "user", None)
+    if not (user is not None and user.is_authenticated and user.is_staff):
+        raise Http404()
     import sentry_sdk
-    client = sentry_sdk.get_client()
-    print(f"Sentry client active: {client.is_active()}")
-    print(f"Sentry DSN: {client.dsn if client.is_active() else 'None'}")
+    print(f"Sentry client active: {sentry_sdk.get_client().is_active()}")
     raise ValueError("Test error for Zulip alerts")
 
 
