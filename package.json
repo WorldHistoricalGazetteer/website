@@ -9,6 +9,7 @@
     "analyze": "ANALYZE=1 webpack",
     "build:prod": "export SENTRY_RELEASE=$(git rev-parse HEAD) && ENV_CONTEXT=whgazetteer-org webpack",
     "audit:licenses": "node scripts/audit-js-licenses.js",
+    "test:wikipedia-slug": "node scripts/check-wikipedia-slug.mjs",
     "test:myd": "node scripts/check-myd-contracts.js",
     "test:symphonym": "node scripts/check-symphonym-tokeniser.mjs",
     "test:locus-recipe": "node scripts/check-locus-recipe.mjs",

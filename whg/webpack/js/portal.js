@@ -4,6 +4,7 @@ import throttle from 'lodash/throttle';
 import {attributionString, deepCopy, geomsGeoJSON, initPlaceUriClipboard, placeUriHTML} from './utilities';
 import Historygram from './historygram';
 import {popupFeatureHTML} from './getPlace.js';
+import {wikipediaUrl} from './wikipediaSlug.js';
 import './toggle-truncate.js';
 import './notes.js';
 
@@ -96,10 +97,10 @@ function waitMapLoad() {
             ecoAdminFeatures.forEach(feature => {
                 if (feature.layer['source-layer'] === 'biomes' && !!feature.properties.label) {
                     geoData.biome.name = feature.properties.label;
-                    geoData.biome.url = `https://en.wikipedia.org/wiki/${feature.properties.label.charAt(0) + feature.properties.label.slice(1).toLowerCase().replace('&', 'and').replace(' ', '_')}`;
+                    geoData.biome.url = wikipediaUrl(feature.properties.label);
                 } else if (feature.layer['source-layer'] === 'ecoregions' && !!feature.properties.label) {
                     geoData.ecoregion.name = feature.properties.label;
-                    geoData.ecoregion.url = `https://en.wikipedia.org/wiki/${feature.properties.label.charAt(0) + feature.properties.label.slice(1).toLowerCase().replace('&', 'and').replace(' ', '_')}`;
+                    geoData.ecoregion.url = wikipediaUrl(feature.properties.label);
                 } else if (feature.layer['source-layer'] === 'countries' || feature.layer['source-layer'] === 'states') {
                     geoData.admin.push(feature.properties['NAME'] || feature.properties['name']);
                 }
