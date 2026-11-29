@@ -19,6 +19,7 @@ from django.utils import timezone
 from datasets.models import Dataset, DatasetFile
 from datasets.place_types import aat_id_from_identifier, fclasses_for_aat
 from datasets.utils import aliasIt, ccodesFromGeom
+from validation.placeholders import is_placeholder_link
 from main.models import Log
 from places.models import PlaceGeom, PlaceWhen, PlaceLink, PlaceRelated, PlaceDescription, PlaceDepiction, PlaceName, \
     PlaceType, Place
@@ -151,6 +152,11 @@ def sort_fixes(task_id):
         # Create a safe Redis key using the feature_id
         safe_feature_id = safe_key(feature_id)
         new_key = f"{task_id}_fixes_{safe_feature_id}"
+
+        # A report-only entry (place#328 placeholder links) is shown to the contributor
+        # but is not a rewrite: the insert step handles it itself.
+        if item.get("report_only"):
+            continue
 
         # Create a new Redis array containing the path and fix as a JSON object
         redis_client.rpush(new_key, json.dumps({
@@ -382,10 +388,12 @@ def ds_insert(jsonld_filepath, ds, task_id):
                    geom=GEOSGeometry(json.dumps(feat['geometry'])))]),
         'PlaceWhens': ('When', 'when', lambda feat: [
             PlaceWhen(place=newpl, src_id=newpl.src_id, jsonb=feat['when'], minmax=newpl.minmax)]),
+        # place#328: a placeholder identifier (wd:None, nan, ...) is not stored; validation
+        # has already reported it to the contributor (validation.placeholders).
         'PlaceLinks': ('Link', 'links', lambda feat: [
             PlaceLink(place=newpl, src_id=newpl.src_id,
                       jsonb={"type": l['type'], "identifier": aliasIt(l['identifier'].rstrip('/'))})
-            for l in feat['links']]),
+            for l in feat['links'] if not is_placeholder_link(l.get('identifier'))]),
         'PlaceRelated': ('Related', 'relations', lambda feat: [
             PlaceRelated(place=newpl, src_id=newpl.src_id, jsonb=r)
             for r in feat['relations']]),

@@ -288,6 +288,7 @@ def apply_record_fields(place, snap):
     this same core serves both single-record publish-back and per-record dataset delta publish-back."""
     from django.contrib.gis.geos import Point
     from places.models import Place, PlaceName, PlaceType, PlaceLink, PlaceDescription, PlaceGeom
+    from places.concordance import is_placeholder_identifier
 
     changed = []
 
@@ -366,7 +367,8 @@ def apply_record_fields(place, snap):
         seen = set()
         for l in links:
             ident = str(l.get('identifier') or '').strip().rstrip('/')
-            if not ident or ident in seen:
+            # place#328: a placeholder (wd:None, nan, ...) is not an identifier
+            if not ident or ident in seen or is_placeholder_identifier(ident):
                 continue
             seen.add(ident)
             rows.append(PlaceLink(place=place, src_id=src,

@@ -27,6 +27,7 @@ from validation.coordinates import resolve_lonlat
 from datasets.utils import aat_lookup, ccodesFromGeom, \
     makeCoords, parse_wkt, parsedates_tsv
 from places.models import *
+from places.concordance import is_placeholder_identifier
 from whgmail.messaging import WHGmail
 
 logger = logging.getLogger('validation')
@@ -358,6 +359,9 @@ def process_links(row, newpl):
 
     # confirmed previously to have accepted alias prefix
     for link in row['matches'].split(';'):
+        # place#328: never store a placeholder (wd:None, nan, an empty item of "a;;b")
+        if is_placeholder_identifier(link):
+            continue
         link_object = PlaceLink(
             place=newpl,
             src_id=newpl.src_id,

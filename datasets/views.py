@@ -54,6 +54,7 @@ from elastic.es_utils import (
 )
 from main.models import Comment
 from places.models import *
+from places.concordance import is_placeholder_identifier
 from utils.regions_countries import get_regions_countries
 from validation.views import validate_file
 from .forms import (
@@ -1720,7 +1721,8 @@ def update_rels_tsv(pobj, row):
     # PlaceLink
     if matches:
         exist_links = list(pobj.links.values_list('jsonb__identifier', flat=True))
-        new_matches = set(matches) - set(exist_links)
+        # place#328: a placeholder (wd:None, nan, empty) is not an identifier; never store it
+        new_matches = {m for m in matches if not is_placeholder_identifier(m)} - set(exist_links)
         for m in new_matches:
             objs['PlaceLink'].append(
                 PlaceLink(

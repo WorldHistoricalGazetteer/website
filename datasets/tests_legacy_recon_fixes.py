@@ -71,6 +71,12 @@ class AuthrecordIdTests(TestCase):
                                  aug_geoms="on", aug_names="on")
                 self.assertEqual(made, {"link": [], "geom": [], "name": []})
 
+    def test_hit_without_authority_id_writes_no_placeholder_link(self):
+        """place#328: no id anywhere gave `wd:` (and before caf83082c `wd:None`); never stored.
+        A real id in the hit's own links is still written, a placeholder one is not."""
+        made = self._run([_form("", {"dataset": "wikidata", "links": ["gn:123", "wd:None", "tgn: null"]})])
+        self.assertEqual([l["jsonb"]["identifier"] for l in made["link"]], ["gn:123"])
+
     def test_link_uses_authrecord_id_not_json_place_id(self):
         made = self._run([_form("Q84", {"src_id": "Q84", "place_id": 999})], auth="wd")
         self.assertEqual(made["link"][0]["jsonb"]["identifier"], "wd:Q84")

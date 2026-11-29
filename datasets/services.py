@@ -15,6 +15,7 @@ from django_celery_results.models import TaskResult
 from datasets.models import Hit, Dataset
 from elastic.es_utils import makeDoc
 from places.models import Place, PlaceGeom, PlaceName, PlaceLink, CloseMatch
+from places.concordance import is_placeholder_identifier
 from django.conf import settings
 from .geometry_utils import _simplify_geometry
 from .helpers import link_uri, hit_is_geonames
@@ -388,23 +389,27 @@ def _process_matching_decisions(request, place, formset, task, auth, authname, k
                         authrecord_id,
                         dataset="geonames" if hit_gn else None,
                     )
-                    links_to_create.append(PlaceLink(
-                        place=place,
-                        task_id=tid,
-                        src_id=place.src_id,
-                        reviewer=request.user,
-                        jsonb={"type": match_type, "identifier": link_identifier}
-                    ))
-                    links_task_ids.add(tid)
-                    existing_authids.add(link_identifier)
-                    total_new_links += 1
+                    # place#328: a hit with no authority id gives `wd:` (before caf83082c,
+                    # `wd:None`: the source of prod's wd:None links); never store a placeholder.
+                    if not is_placeholder_identifier(link_identifier):
+                        links_to_create.append(PlaceLink(
+                            place=place,
+                            task_id=tid,
+                            src_id=place.src_id,
+                            reviewer=request.user,
+                            jsonb={"type": match_type, "identifier": link_identifier}
+                        ))
+                        links_task_ids.add(tid)
+                        existing_authids.add(link_identifier)
+                        total_new_links += 1
 
                 # --- Additional links ---
                 for l in hit_json.get("links", []):
                     authid_match = re.search(r": ?(.*?)$", l)
                     authid = authid_match.group(1) if authid_match else None
                     link_clean = l.strip()
-                    if authid and link_clean not in existing_authids:
+                    if authid and link_clean not in existing_authids \
+                            and not is_placeholder_identifier(link_clean):
                         links_to_create.append(PlaceLink(
                             place=place,
                             task_id=tid,
@@ -814,7 +819,10 @@ def write_wd_pass0(request, tid):
         # LINKS
         link_counter = 0
         # add PlaceLink record for wikidata hit if not already there
-        if h_auth + ':' + h.authrecord_id not in authids:
+        primary_identifier = link_uri(task.task_name, h.authrecord_id, dataset='geonames' if h_gn else None)
+        # place#328: never store a placeholder (`wd:None`, `wd:`) as a link
+        if h_auth + ':' + str(h.authrecord_id) not in authids \
+                and not is_placeholder_identifier(primary_identifier):
             link_counter += 1
             link = PlaceLink.objects.create(
                 place=place,
@@ -823,7 +831,7 @@ def write_wd_pass0(request, tid):
                 reviewer=request.user,
                 jsonb={
                     "type": "closeMatch",
-                    "identifier": link_uri(task.task_name, h.authrecord_id, dataset='geonames' if h_gn else None)
+                    "identifier": primary_identifier
                 }
             )
 
@@ -836,7 +844,7 @@ def write_wd_pass0(request, tid):
                 authid = re.search(":?(.*?)$", l).group(1)
                 # TODO: same no-dupe logic in review()
                 # don't write duplicates
-                if authid not in authids:
+                if authid not in authids and not is_placeholder_identifier(authid):
                     link = PlaceLink.objects.create(
                         place=place,
                         task_id=tid,

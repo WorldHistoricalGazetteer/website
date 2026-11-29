@@ -22,6 +22,7 @@ from shapely.validation import make_valid
 
 from validation.coordinates import LON_LIMIT, LAT_LIMIT
 from validation.create_dataset import save_dataset
+from validation.placeholders import placeholder_link_reports
 
 logger = logging.getLogger('validation')
 
@@ -562,6 +563,14 @@ def validate_feature_batch(self, feature_batch, schema, task_id, namespaces=None
             feature_id = feature.get('@id', feature.get('id', '-- no @id --'))
             feature_start = time.time()
             logger.debug(f"Subtask {sub_task_id}: processing feature {processed_in_batch}/{len(feature_batch)} id={feature_id}")
+
+            # place#328: placeholder link identifiers (wd:None, nan, ...) are reported to the
+            # contributor and dropped at insert, never stored.
+            for report in placeholder_link_reports(feature):
+                try:
+                    redis_client.rpush(f"{task_id}_fixes", json.dumps(report))
+                except Exception as e:
+                    logger.error(f"Failed to push placeholder report to Redis: {e}")
 
             feature, fixed, valid, geometry_reason = validate_feature_geometry(feature)
             geom_time = time.time() - feature_start
