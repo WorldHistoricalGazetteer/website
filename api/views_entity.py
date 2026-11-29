@@ -526,7 +526,13 @@ def anonymous_resolution_allowed(request, entity_id, contributed_ok=False) -> bo
     if user is not None and user.is_authenticated:
         return True
     obj_type, _, obj_id = str(entity_id or "").partition(":")
-    if obj_type != "place" or not obj_id:
+    if not obj_id:
+        return False
+    if obj_type == "period":
+        # place#307: periods are public data (period_public_queryset: "all periods are
+        # public"), and their w3id IRI must resolve for linked-data clients.
+        return True
+    if obj_type != "place":
         return False
     if is_crc_place_id(obj_id):
         return True

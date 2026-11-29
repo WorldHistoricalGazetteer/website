@@ -9,8 +9,7 @@ Run locally (never in a prod container):
 
 The IRI must resolve: w3id's generic ``id/(.+)`` rule sends it to ``/entity/period:<id>/``
 (HTML) and ``/entity/period:<id>/api`` (JSON-LD), so both are exercised here for a signed-in
-caller. Anonymous callers still get 401 on both (PublicEntityReadAPIView admits anonymous
-only for authority place ids); that is asserted as the CURRENT policy, not endorsed by it.
+caller. Anonymous callers resolve periods too (owner decision 2026-11-29).
 """
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
@@ -77,10 +76,17 @@ class PeriodEntityW3idTests(TestCase):
         r = self.client.get("/entity/period:p0nope/api", HTTP_ACCEPT="application/ld+json")
         self.assertEqual(r.status_code, 404)
 
-    def test_anonymous_is_401_current_policy(self):
-        """CURRENT policy, recorded as a decision for the owner: periods are public data
-        (period_public_queryset), but anonymous resolution is not opened here."""
+    def test_anonymous_resolves_periods(self):
+        """Periods are public data (period_public_queryset), so the w3id IRI resolves for
+        anonymous clients (place#307, owner decision 2026-11-29). Other non-place object
+        types stay 401."""
         self.client.logout()
-        for url in ("/entity/period:p0f65r2qmh2/api", "/entity/period:p0f65r2qmh2/"):
+        r = self.client.get("/entity/period:p0f65r2aaaa/api", HTTP_ACCEPT="application/ld+json")
+        self.assertEqual((r.status_code, r.json()["@id"]), (200, BASE + "p0f65r2aaaa"))
+        r = self.client.get("/entity/period:p0f65r2qmh2/", HTTP_ACCEPT="text/html")
+        self.assertEqual(r.status_code, 302)
+        r = self.client.get("/entity/period:p0nope/api", HTTP_ACCEPT="application/ld+json")
+        self.assertEqual(r.status_code, 404)
+        for url in ("/entity/dataset:1/api", "/entity/collection:1/api"):
             r = self.client.get(url, HTTP_ACCEPT="application/ld+json")
             self.assertEqual(r.status_code, 401, url)
