@@ -29,6 +29,21 @@ logger = get_task_logger('tasks')
 User = get_user_model()
 
 
+def _download_place_iri(ds, p):
+    """``@id`` of a place in the Celery LPF dataset download.
+
+    A contributor who declared their own ``uri_base`` gets their own IRIs back
+    (``uri_base + src_id``), deliberately. Otherwise uri_base is WHG's default
+    (``https://whgazetteer.org/api/db/?id=``, the deprecated v3 API) and the
+    place's identity is its w3id IRI (place#307), not ``/api/db/?id=<pk>``.
+    """
+    uri_base = ds.uri_base or ""
+    if uri_base and "whgazetteer" not in uri_base and p.src_id:
+        return uri_base + str(p.src_id)
+    from api.views_entity import contributed_place_iri
+    return contributed_place_iri({"id": p.id, "dataset_id": ds.id, "src_id": p.src_id})
+
+
 def downloader(request, *args, **kwargs):
     logger.debug(f'downloader() user: {request.user}, request.POST: {request.POST}')
 
@@ -490,8 +505,7 @@ def make_download(self, *args, **kwargs):
                         }
                     rec = {
                         "type": "Feature",
-                        "@id": ds.uri_base
-                               + (str(p.id) if "whgazetteer" in ds.uri_base else p.src_id),
+                        "@id": _download_place_iri(ds, p),
                         "properties": {
                             "pid": p.id,
                             "src_id": p.src_id,

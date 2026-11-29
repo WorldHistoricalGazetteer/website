@@ -176,6 +176,19 @@ def w3id_period_iri(period_id) -> str:
     return _w3id_iri("period", period_id)
 
 
+def contributed_place_iri(serialized) -> str:
+    """The w3id IRI of a contributed (Postgres) place, from its serialization.
+
+    The namespaced identifier is ``whg:<dataset_id>:<src_id>`` (the contributing
+    dataset, then that dataset's own id for the record), falling back to
+    ``whg:<pk>`` where either leaf is missing. Shared by the entity LPF and the
+    LPF downloads (place#307) so the two cannot drift apart.
+    """
+    ds_id, src_id = serialized.get("dataset_id"), str(serialized.get("src_id") or "").strip()
+    place_id = f"whg:{ds_id}:{src_id}" if ds_id and src_id else f"whg:{serialized.get('id', '')}"
+    return w3id_place_iri(place_id)
+
+
 def _crc_place_to_lpf(crc_place: dict, request=None) -> dict:
     """
     Convert CRC gateway place data to a Linked Places Format (LPF) feature.
@@ -269,14 +282,9 @@ def _legacy_place_to_lpf(serialized: dict, request=None) -> dict:
     ``@id``, top-level ``names``/``types``/``links``/``when``, and a standard
     GeoJSON ``geometry``.
     """
-    # The namespaced identifier — `whg:<dataset_id>:<src_id>`, the dataset that
-    # contributed the record then that dataset's own id for it. Falls back to the
-    # primary key where a serialization omits either leaf.
-    ds_id, src_id = serialized.get("dataset_id"), str(serialized.get("src_id") or "").strip()
-    place_id = f"whg:{ds_id}:{src_id}" if ds_id and src_id else f"whg:{serialized.get('id', '')}"
-
-    # @id is the w3id IRI (place#307), never the /entity/.../api serving URL.
-    entity_uri = w3id_place_iri(place_id)
+    # @id is the w3id IRI (place#307), never the /entity/.../api serving URL:
+    # whg:<dataset_id>:<src_id>, or whg:<pk> where a serialization omits either leaf.
+    entity_uri = contributed_place_iri(serialized)
 
     # Build geometry from serialized geoms list
     geojson_geoms = []

@@ -269,16 +269,22 @@ def stream_live(obj_type, obj, request, filetype='lpf', cache_filepath=None, vie
         """
         Transform a PlaceFeatureSerializer output into valid LPF feature.
         """
+        # imported here: api.views_entity imports this module at load time
+        from api.views_entity import contributed_place_iri
         geom = None
         if feature.get('geoms'):
             primary_geom = feature['geoms'][0]
             geom = primary_geom.get('geojson') or primary_geom.get('geom')
 
+        # place#307: the persistent identifier goes in properties.iri. The top-level
+        # "id" is left as it was: re-upload reads "@id"/"id" as the record's src_id, so
+        # putting a w3id IRI there would change what a downloaded file re-ingests as.
         return {
             "type": "Feature",
             "id": feature.get("id"),
             "geometry": geom,
             "properties": {
+                "iri": contributed_place_iri(feature),
                 "title": feature.get("title", ""),
                 "ccodes": feature.get("ccodes", []),
                 "fclasses": feature.get("fclasses", []),
