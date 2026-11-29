@@ -139,6 +139,22 @@ def _crc_timespans_to_when(timespans_raw) -> dict:
     return {"timespans": timespans} if timespans else {}
 
 
+W3ID_PLACE_BASE = "https://w3id.org/whg/id/place:"
+
+
+def w3id_place_iri(place_id) -> str:
+    """The persistent identifier of a place: ``https://w3id.org/whg/id/place:<id>``.
+
+    place#307: the ``/entity/place:<id>/api`` URL is only where the data is
+    *served*; the w3id IRI is the place's identity. ``place_id`` is the part after
+    ``place:`` (``gn:2988507``, ``clio:123``, ``whg:<dataset>:<src_id>``).
+    """
+    pid = str(place_id or "").strip()
+    if pid.startswith("place:"):
+        pid = pid[len("place:"):]
+    return W3ID_PLACE_BASE + pid
+
+
 def _crc_place_to_lpf(crc_place: dict, request=None) -> dict:
     """
     Convert CRC gateway place data to a Linked Places Format (LPF) feature.
@@ -153,11 +169,8 @@ def _crc_place_to_lpf(crc_place: dict, request=None) -> dict:
     links_raw = crc_place.get("links", [])
     timespans_raw = crc_place.get("timespans", [])
 
-    # Build a proper URI for @id
-    if request is not None:
-        entity_uri = request.build_absolute_uri(f"/entity/place:{place_id}/api")
-    else:
-        entity_uri = place_id
+    # @id is the w3id IRI (place#307), never the /entity/.../api serving URL.
+    entity_uri = w3id_place_iri(place_id)
 
     # Build names in LPF format
     names = []
@@ -241,11 +254,8 @@ def _legacy_place_to_lpf(serialized: dict, request=None) -> dict:
     ds_id, src_id = serialized.get("dataset_id"), str(serialized.get("src_id") or "").strip()
     place_id = f"whg:{ds_id}:{src_id}" if ds_id and src_id else f"whg:{serialized.get('id', '')}"
 
-    # Build @id as a dereferenceable URI
-    if request is not None:
-        entity_uri = request.build_absolute_uri(f"/entity/place:{place_id}/api")
-    else:
-        entity_uri = serialized.get("url") or f"place:{place_id}"
+    # @id is the w3id IRI (place#307), never the /entity/.../api serving URL.
+    entity_uri = w3id_place_iri(place_id)
 
     # Build geometry from serialized geoms list
     geojson_geoms = []

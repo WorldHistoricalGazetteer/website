@@ -397,7 +397,7 @@ class CompatModeTests(_Fixture):
     def test_place_single_is_the_entity_lpf_feature(self):
         body = self.assertCompat(self.get(f"/api/place/{self.place.id}/"), "place")
         self.assertEqual(body["type"], "Feature")
-        self.assertEqual(body["@id"], f"http://testserver/entity/place:whg:{self.ds.id}:lc1/api")
+        self.assertEqual(body["@id"], f"https://w3id.org/whg/id/place:whg:{self.ds.id}:lc1")  # place#307
         self.assertEqual(body["properties"]["title"], "Compatville")
         self.assertEqual(body["geometry"]["type"], "Point")
         self.assertEqual(body["compat"]["successor_request"]["url"],
