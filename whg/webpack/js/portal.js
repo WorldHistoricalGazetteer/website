@@ -100,7 +100,7 @@ function waitMapLoad() {
                     geoData.biome.url = wikipediaUrl(feature.properties.label);
                 } else if (feature.layer['source-layer'] === 'ecoregions' && !!feature.properties.label) {
                     geoData.ecoregion.name = feature.properties.label;
-                    geoData.ecoregion.url = wikipediaUrl(feature.properties.label);
+                    geoData.ecoregion.url = wikipediaUrl(feature.properties.label, {keepCase: true});
                 } else if (feature.layer['source-layer'] === 'countries' || feature.layer['source-layer'] === 'states') {
                     geoData.admin.push(feature.properties['NAME'] || feature.properties['name']);
                 }

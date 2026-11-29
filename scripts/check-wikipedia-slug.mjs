@@ -15,4 +15,14 @@ assert.strictEqual(wikipediaUrl('Tundra'), 'https://en.wikipedia.org/wiki/Tundra
 // The old single-replace behaviour must fail this (guards against a check that cannot fail).
 const old = l => l.charAt(0) + l.slice(1).toLowerCase().replace('&', 'and').replace(' ', '_');
 assert.notStrictEqual(old(cases[0][0]), cases[0][1]);
-console.log(`ok: ${cases.length} cases`);
+// Ecoregions keep their own case (place#90): these titles were verified to exist on en.wikipedia.org.
+const eco = [
+    ['Sahelian Acacia savanna', 'Sahelian_Acacia_savanna'],
+    ['Southwest Amazon moist forests', 'Southwest_Amazon_moist_forests'],
+    ['Borneo lowland rain forests', 'Borneo_lowland_rain_forests'],
+    ['SAHELIAN ACACIA SAVANNA', 'Sahelian_acacia_savanna'],   // no casing left to keep: sentence-case fallback
+];
+for (const [label, want] of eco) assert.strictEqual(wikipediaSlug(label, {keepCase: true}), want, label);
+// and the biome behaviour (lowercase) is unchanged by default
+assert.strictEqual(wikipediaSlug('Sahelian Acacia savanna'), 'Sahelian_acacia_savanna');
+console.log(`ok: ${cases.length + eco.length} cases`);
