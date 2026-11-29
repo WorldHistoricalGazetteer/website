@@ -2602,6 +2602,10 @@ a.pl-chip.pl-aat { cursor: pointer; }
 .cluster-card.cluster-multi { border-left: 3px solid #2980b9; }
 .cluster-card.cluster-highlight { box-shadow: 0 0 0 2px #2980b9; background: #f5faff; }
 .cluster-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
+/* Fold toggle on big cluster cards (place#363). */
+.cluster-collapse-toggle { color: #2980b9; font-size: 0.8rem; flex-shrink: 0; line-height: 1; }
+.cluster-collapse-toggle:hover { color: #1b5e8a; }
+.cluster-members[hidden] { display: none; }
 .cluster-member { cursor: pointer; }
 .cluster-member:hover { background: #f1f6fb; border-radius: 4px; }
 .cluster-title { font-weight: 600; color: #b0413e; }

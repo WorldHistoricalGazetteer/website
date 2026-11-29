@@ -24,6 +24,7 @@ import PlaceList from './atlasPlaceList.js';
 import { setWebTemplates, renderAttestControl, isBetaUser, LOCUS_PAGE_URL, LOCUS_TOKEN_PARAM, renderLocationProvenance } from './gazetteerInteraction.js';
 import { idbGet, idbPut, loadAatVocab, aatVocabLoadError } from './aatVocab.js';
 import { variantLabels } from './toponyms.js';
+import { setTooltipText } from './tooltipHygiene';
 import { atlasNotice, fetchJSON, failureHtml, messageHtml } from './atlasNotice.js';
 import './toggle-truncate.js';
 import '../css/typeahead.css';
@@ -1349,6 +1350,22 @@ Promise.all([
         highlightHits(pidsToIndices(pids), { fit: true });
         $('#atlas_search_results .cluster-card').removeClass('cluster-highlight');
         $card.addClass('cluster-highlight');
+        // A one-place card opens that place's popup, as a pin click would;
+        // a merged card highlights all its members and leaves the choice of
+        // popup to the member rows (place#360).
+        if (pids.length === 1) openResultPopup(pids[0]);
+    });
+    // Fold / unfold a big cluster card (place#363). The choice is kept per card.
+    $(document).on('click', '#atlas_search_results .cluster-collapse-toggle', function (e) {
+        e.stopPropagation();
+        const $card = $(this).closest('.cluster-card');
+        const collapse = this.getAttribute('aria-expanded') === 'true';
+        this.setAttribute('aria-expanded', collapse ? 'false' : 'true');
+        this.setAttribute('aria-label', `${collapse ? 'Show' : 'Hide'} the merged places`);
+        setTooltipText(this, collapse ? 'Expand this card' : 'Collapse this card');
+        $(this).find('i').toggleClass('fa-chevron-up', !collapse).toggleClass('fa-chevron-down', collapse);
+        $card.toggleClass('cluster-collapsed', collapse).find('.cluster-members').first().prop('hidden', collapse);
+        clusterCollapseState.set(String($card.data('collapse-key')), collapse);
     });
     // Click a single member → highlight + fit just that marker.
     $(document).on('click', '#atlas_search_results .cluster-member', function (e) {
@@ -1358,6 +1375,7 @@ Promise.all([
         highlightHits(pidsToIndices([String(pid)]), { fit: true });
         $('#atlas_search_results .cluster-card').removeClass('cluster-highlight');
         $(this).closest('.cluster-card').addClass('cluster-highlight');
+        openResultPopup(String(pid));
     });
 
     // Keyboard access: cluster heads, members and flat result rows are
@@ -2574,6 +2592,18 @@ function removeRegionSelection(id) {
         updateSelectionOverlay();
     }
     renderSelectionChips();
+    // Removing the last area clears the place results that were searched within
+    // it (testing docs N1; place#359). Dropping one of several areas leaves them:
+    // they would still be partly valid. An in-flight search is cancelled so it
+    // cannot repopulate the panel.
+    if (selectedRegions.length === 0 && (gatewayData || clusterFC
+        || document.getElementById('atlas_search_results').childElementCount > 0)) {
+        if (gatewaySearchCtrl) { gatewaySearchCtrl.abort(); gatewaySearchCtrl = null; }
+        try { heroMap.closePlacePopup(); } catch (e) { /* map not ready */ }
+        clusterFC = null;
+        clusterPidToIndex = null;
+        hideResultsPanel();
+    }
 }
 
 function updateSelectionOverlay() {
@@ -2702,6 +2732,9 @@ let sameNsPenaltyOverride = ATLAS_DEFAULT_NS_PENALTY; // same-gazetteer repulsio
 let clusterFC = null;              // last plotted FeatureCollection (feature.id = hit index)
 let clusterPidToIndex = null;      // place_id → feature/hit index (for panel↔map sync)
 let lastClusters = [];             // last clusterHits() clusters (for the portal's live context)
+const CLUSTER_COLLAPSIBLE_AT = 5;  // cluster cards with this many members or more get a fold toggle (place#363)
+const CLUSTER_COLLAPSE_AT = 10;    // ...and start folded from this many members
+const clusterCollapseState = new Map(); // card key (first member's pid) → user's folded? choice
 let selectedAatTypes = [];         // AAT concept ids selected in the type facet (hierarchical filter)
 let selectedTypes = [];            // custom (non-AAT) source type identifiers selected in the facet (place#122)
 
@@ -2910,15 +2943,55 @@ function highlightHits(indices, { fit = false } = {}) {
     });
     if (fit) {
         const feats = indices.map(i => clusterFC.features[i]).filter(Boolean);
-        if (feats.length) {
-            // Clamp the zoom so clicking a cluster keeps geographic context (a
-            // single point would otherwise zoom right in). The panel no longer
-            // overlays the map, so the old right:400 padding is gone.
-            // fitViewport's 2nd arg is a NUMERIC maxZoom (not an options object);
-            // clamp so clicking a cluster keeps geographic context.
-            heroMap.map.fitViewport(bbox({ type: 'FeatureCollection', features: feats }), 6);
-        }
+        if (feats.length) revealOnMap(bbox({ type: 'FeatureCollection', features: feats }));
     }
+}
+
+// Zoom below which a result is too far out to read; selecting a card from here
+// flies in to READABLE_ZOOM_TARGET (place#360/#361).
+const READABLE_ZOOM = 10;
+const READABLE_ZOOM_TARGET = 12;
+
+/** Bring a selected card's place(s) into view WITHOUT disturbing the user's
+ *  own framing: if the bbox [w,s,e,n] is already on screen and the zoom is
+ *  readable, do nothing; if it is off screen, pan only (keeping the current
+ *  zoom); never zoom out. Only when the map is too far out to read at all does
+ *  it fly in. (Before, every selection refitted at a zoom of at most 6, which
+ *  zoomed a working view out and recentred it on each click.) */
+function revealOnMap(bb) {
+    const map = heroMap.map;
+    if (!map || !bb) return;
+    try {
+        const zoom = map.getZoom();
+        const center = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
+        const view = map.getBounds();
+        const inView = view.contains([bb[0], bb[1]]) && view.contains([bb[2], bb[3]]);
+        if (zoom >= READABLE_ZOOM) {
+            if (!inView) map.easeTo({ center, duration: 500 });
+            return;
+        }
+        // Too far out: fly in, to the bbox itself where it fits at a readable
+        // zoom, otherwise to a fixed readable zoom on its centre. Never lower
+        // than the current zoom.
+        let target = READABLE_ZOOM_TARGET;
+        const cam = map.cameraForBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: 40 });
+        if (cam && Number.isFinite(cam.zoom)) target = Math.min(READABLE_ZOOM_TARGET, Math.max(cam.zoom, READABLE_ZOOM));
+        map.flyTo({ center, zoom: Math.max(target, zoom), duration: 900 });
+    } catch (e) { /* map not ready */ }
+}
+
+/** Open the map popup for a result place, as clicking its pin would (place#360). */
+function openResultPopup(pid) {
+    if (!clusterFC || !clusterPidToIndex || !clusterPidToIndex.has(pid)) return;
+    const feat = clusterFC.features[clusterPidToIndex.get(pid)];
+    if (!feat) return;
+    let lngLat = null;
+    if (feat.geometry && feat.geometry.type === 'Point') lngLat = feat.geometry.coordinates;
+    else {
+        const bb = bbox(feat);
+        if (bb) lngLat = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
+    }
+    if (lngLat) heroMap.openPlacePopup(pid, lngLat);
 }
 
 function pidsToIndices(pids) {
@@ -3212,12 +3285,23 @@ function renderClusters() {
         // Space-separated pids so the map-click handler can find this card via
         // an attribute selector ([data-pids~="<pid>"]).
         const pids = members.map(m => m.place_id).join(' ');
-        let html = `<div class="cluster-card${multi ? ' cluster-multi' : ''}" data-cluster="${ci}" data-pids="${escapeHtml(pids)}">`;
+        // Big clusters can be folded down to their head so the user can scroll
+        // past them (place#363). Default: folded from CLUSTER_COLLAPSE_AT members
+        // up; a user's own toggle (kept per card, by its first member) wins.
+        const collapsible = members.length >= CLUSTER_COLLAPSIBLE_AT;
+        const collapseKey = String(rep.place_id || ci);
+        const collapsed = collapsible && (clusterCollapseState.has(collapseKey)
+            ? clusterCollapseState.get(collapseKey)
+            : members.length >= CLUSTER_COLLAPSE_AT);
+        let html = `<div class="cluster-card${multi ? ' cluster-multi' : ''}${collapsed ? ' cluster-collapsed' : ''}" data-cluster="${ci}" data-pids="${escapeHtml(pids)}" data-collapse-key="${escapeHtml(collapseKey)}">`;
         html += `<div class="cluster-head" role="button" tabindex="0" aria-label="${escapeHtml(rep.title || '(untitled)')}: show on map">
             <span class="cluster-title">${escapeHtml(rep.title || '(untitled)')}</span>`;
         if (multi) {
             html += `<span class="cluster-badge" title="places merged into this cluster">`
                 + `${members.length}<i class="fas fa-layer-group ms-1"></i></span>`;
+            if (collapsible) {
+                html += `<button type="button" class="cluster-collapse-toggle btn btn-sm btn-link p-0" data-bs-toggle="tooltip" aria-expanded="${collapsed ? 'false' : 'true'}" aria-label="${collapsed ? 'Show' : 'Hide'} the ${members.length} merged places"><i class="fas fa-chevron-${collapsed ? 'down' : 'up'}"></i></button>`;
+            }
         } else {
             // Single-place cluster: the "open details" affordance lives on the head.
             html += `<button class="atlas-portal-open btn btn-sm btn-link p-0" data-portal-pid="${escapeHtml(rep.place_id)}" title="Open place details" aria-label="Open place details"><i class="fas fa-circle-info"></i></button>`;
@@ -3236,7 +3320,7 @@ function renderClusters() {
         // Toponyms common to ALL members (or, for a single-place cluster, simply all of them).
         html += toponymsList(commonTop);
         if (multi) {
-            html += `<div class="cluster-members">`;
+            html += `<div class="cluster-members"${collapsed ? ' hidden' : ''}>`;
             members.forEach((m, mi) => {
                 const mRange = formatRange(m.temporal_range);
                 html += `<div class="cluster-member-wrap">`
@@ -3255,6 +3339,9 @@ function renderClusters() {
         html += clusterLicenceFooter(members);
         html += `</div>`;
         $resultsDiv.append(html);
+    });
+    $resultsDiv.find('.cluster-collapse-toggle').each(function () {
+        setTooltipText(this, this.getAttribute('aria-expanded') === 'true' ? 'Collapse this card' : 'Expand this card');
     });
 
     // place#294: the gateway may report sources it leaves out unless asked for
