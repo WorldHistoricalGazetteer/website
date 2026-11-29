@@ -126,7 +126,7 @@ function initMatchingDemo() {
       // Each name is embedded under its own language tag: the encoder is
       // language-conditioned, and tagging the comparison name with the script
       // under review would measure something nobody will ever ask it.
-      const [va, vb] = await Promise.all([embedNames([a], { lang }), embedNames([b], {})]);
+      const [va, vb] = await Promise.all([embedNames([a], { lang }), embedNames([b], { lang: 'und' })]); // 'und' = deliberately unconditioned (<UNK>)
       const score = cosine(va, vb);
       const [tone, message] = verdict(score);
       const pct = Math.max(0, Math.min(100, Math.round(score * 100)));
