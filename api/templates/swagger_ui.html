@@ -29,7 +29,30 @@
 <script src="https://unpkg.com/swagger-ui-dist/swagger-ui-standalone-preset.js"></script>
 
 <script>
+    // place#89: a signed-in visitor who has not pressed Authorize used to get "403 CSRF Failed"
+    // from Try it out: the browser sent the session cookie, SessionAuthentication enforced CSRF,
+    // and this page sent no CSRF header. Same-origin non-GET requests now carry X-CSRFToken, as
+    // drf-spectacular's own Swagger page does, so they take the CSRF-checked browser path the
+    // site's own scripts use. CSRF is still enforced; nothing is exempted. Anonymous visitors get
+    // no header and still need a token (Authorize). A token, when given, wins over the session.
+    const whgCsrfToken = {% if user.is_authenticated %}"{{ csrf_token|escapejs }}"{% else %}null{% endif %};
+    const whgSwaggerRequestInterceptor = (request) => {
+        if (!whgCsrfToken) return request;
+        const method = (request.method || 'GET').toUpperCase();
+        if (['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method)) return request;
+        let sameOrigin = false;
+        try {
+            sameOrigin = new URL(request.url, window.location.href).origin === window.location.origin;
+        } catch (e) { /* unparseable URL: leave it alone */ }
+        if (sameOrigin) {
+            request.headers = request.headers || {};
+            request.headers['X-CSRFToken'] = whgCsrfToken;
+        }
+        return request;
+    };
+
     SwaggerUIBundle({
+        requestInterceptor: whgSwaggerRequestInterceptor,
         url: "/api/schema/",
         dom_id: "#swagger-ui",
         presets: [

@@ -765,8 +765,11 @@ SPECTACULAR_SETTINGS = {
     'PREPROCESSING_HOOKS': [
         'drf_spectacular.hooks.preprocess_exclude_path_format',
     ],
-    'AUTHENTICATION_WHITELIST': [],
-    'SECURITY': [],
+    # Only the API-token scheme is documented (api/schema_extensions.py); it gives Swagger UI its
+    # Authorize button. An empty list here hid every scheme (place#89). SessionAuthentication is
+    # left out on purpose: the browser sends the session cookie by itself, and the Swagger page
+    # supplies the CSRF header for it (api/templates/swagger_ui.html).
+    'AUTHENTICATION_WHITELIST': ['api.authentication.TokenQueryOrBearerAuthentication'],
 }
 
 PLAUSIBLE_BASE_URL="https://analytics.whgazetteer.org"  # TODO: Change this to network IP once co-located within K8s
