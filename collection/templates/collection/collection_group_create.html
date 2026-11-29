@@ -120,6 +120,7 @@
             <i class="far fa-file-pdf linky"></i>
             <a href="/media/{{ form.file.value }}" target="_blank">{{ object.file.url|remove:'/media/groups/' }}</a>
             (<a href="javascript:$('#file_chooser').toggle()">change</a>)
+            <label class="small ms-2"><input type="checkbox" name="{{ form.file.html_name }}-clear" value="on"> remove</label>
           {% else %} {# update and there's no image yet #}
             <span id="file_chooser_update">{{ form.file }}</span>
           {% endif %}

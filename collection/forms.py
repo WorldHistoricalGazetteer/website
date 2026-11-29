@@ -37,7 +37,8 @@ class CollectionGroupModelForm(forms.ModelForm):
             'type': forms.Select,
             'start_date': forms.SelectDateWidget,
             'due_date': forms.SelectDateWidget,
-            'file': forms.FileInput(),
+            # place#84: honours the template's <name>-clear 'remove' checkbox.
+            'file': RemovableFileInput(),
             'gallery': forms.CheckboxInput,
             'gallery_required': forms.CheckboxInput,
             'collaboration': forms.CheckboxInput
