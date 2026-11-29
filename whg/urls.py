@@ -50,10 +50,10 @@ def serve_cdnfallbacks(request, path):
 
 
 def trigger_error(request):
-    from sentry_sdk import Hub
-    client = Hub.current.client
-    print(f"Sentry client active: {client is not None}")
-    print(f"Sentry DSN: {client.dsn if client else 'None'}")
+    import sentry_sdk
+    client = sentry_sdk.get_client()
+    print(f"Sentry client active: {client.is_active()}")
+    print(f"Sentry DSN: {client.dsn if client.is_active() else 'None'}")
     raise ValueError("Test error for Zulip alerts")
 
 
