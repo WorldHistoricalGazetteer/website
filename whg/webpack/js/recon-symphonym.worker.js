@@ -56,7 +56,7 @@ async function init() {
 // there is no zero-length sequence to guard against here — the guard now lives where the canonical
 // Python puts it, which is the only place it can also be tested against the golden fixture.
 async function embedOne(text, lang) {
-  const t = tokenise(String(text || ''), lang || 'und', vocabs);
+  const t = tokenise(String(text || ''), lang || 'en', vocabs); // 'und' is not in lang_vocab.json (place#300)
   const ids = t.charIds;
   const len = ids.length;
   const charIds = BigInt64Array.from(ids, (v) => BigInt(v));

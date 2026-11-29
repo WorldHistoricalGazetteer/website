@@ -122,7 +122,7 @@ function initMatchingDemo() {
       + 'first run) and embedding locally…</span>';
     try {
       const { embedNames } = await loadSymphonym();
-      const lang = root.dataset.lang || 'und';
+      const lang = root.dataset.lang || 'en'; // 'und' is not a Symphonym vocab code (place#300)
       // Each name is embedded under its own language tag: the encoder is
       // language-conditioned, and tagging the comparison name with the script
       // under review would measure something nobody will ever ask it.
