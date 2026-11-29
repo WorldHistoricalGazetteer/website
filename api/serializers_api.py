@@ -341,11 +341,14 @@ class PeriodFeatureSerializer(serializers.ModelSerializer):
     """
 
     def to_representation(self, obj):
+        # Lazy: api.views_entity imports this module (via api.schemas).
+        from api.views_entity import w3id_period_iri
         # Build LPF Feature structure
         feature = {
             "@context": "https://whgazetteer.org/schema/lpo_v2.0.jsonld",
             "type": "Feature",
-            "@id": f"https://whgazetteer.org/period/{obj.id}",
+            # The w3id IRI, as for places (place#307); /period/<id> was never a route.
+            "@id": w3id_period_iri(obj.id),
             "properties": {
                 "title": obj.chrononym or "Untitled Period",
                 "ccodes": self.get_country_codes(obj),
@@ -505,9 +508,10 @@ class PeriodFeatureSerializer(serializers.ModelSerializer):
 
         # Add broader/narrower relationships
         if obj.broader:
+            from api.views_entity import w3id_period_iri
             links.append({
                 "type": "seeAlso",
-                "identifier": f"https://whgazetteer.org/period/{obj.broader}"
+                "identifier": w3id_period_iri(obj.broader)
             })
 
         return links if links else None

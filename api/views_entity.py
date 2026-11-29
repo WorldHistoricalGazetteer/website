@@ -139,7 +139,20 @@ def _crc_timespans_to_when(timespans_raw) -> dict:
     return {"timespans": timespans} if timespans else {}
 
 
-W3ID_PLACE_BASE = "https://w3id.org/whg/id/place:"
+W3ID_ID_BASE = "https://w3id.org/whg/id/"
+W3ID_PLACE_BASE = W3ID_ID_BASE + "place:"
+W3ID_PERIOD_BASE = W3ID_ID_BASE + "period:"
+
+
+def _w3id_iri(obj_type: str, obj_id) -> str:
+    """``https://w3id.org/whg/id/<obj_type>:<obj_id>``; a leading ``<obj_type>:``
+    on ``obj_id`` is not doubled. w3id's ``id/(.+)`` rule is generic, so this
+    resolves to ``/entity/<obj_type>:<obj_id>/`` (HTML) or ``.../api`` (JSON-LD)."""
+    oid = str(obj_id or "").strip()
+    prefix = f"{obj_type}:"
+    if oid.startswith(prefix):
+        oid = oid[len(prefix):]
+    return W3ID_ID_BASE + prefix + oid
 
 
 def w3id_place_iri(place_id) -> str:
@@ -149,10 +162,18 @@ def w3id_place_iri(place_id) -> str:
     *served*; the w3id IRI is the place's identity. ``place_id`` is the part after
     ``place:`` (``gn:2988507``, ``clio:123``, ``whg:<dataset>:<src_id>``).
     """
-    pid = str(place_id or "").strip()
-    if pid.startswith("place:"):
-        pid = pid[len("place:"):]
-    return W3ID_PLACE_BASE + pid
+    return _w3id_iri("place", place_id)
+
+
+def w3id_period_iri(period_id) -> str:
+    """The persistent identifier of a period: ``https://w3id.org/whg/id/period:<id>``.
+
+    ``period_id`` is the PeriodO id held as ``Period.pk`` (``p0f65r2qmh2``). The
+    former ``https://whgazetteer.org/period/<id>`` was never a route (404); the
+    w3id IRI resolves through ``/entity/period:<id>/`` (redirect to PeriodO) and
+    ``/entity/period:<id>/api`` (this LPF). Same defect as place#307.
+    """
+    return _w3id_iri("period", period_id)
 
 
 def _crc_place_to_lpf(crc_place: dict, request=None) -> dict:
