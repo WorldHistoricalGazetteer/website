@@ -4,7 +4,8 @@ import throttle from 'lodash/throttle';
 import {attributionString, deepCopy, geomsGeoJSON, initPlaceUriClipboard, placeUriHTML} from './utilities';
 import Historygram from './historygram';
 import {popupFeatureHTML} from './getPlace.js';
-import {wikipediaUrl} from './wikipediaSlug.js';
+import {ecoWikipediaUrl} from './wikipediaSlug.js';
+import ecoregionWikipedia from './ecoregionWikipedia.json';
 import './toggle-truncate.js';
 import './notes.js';
 
@@ -97,10 +98,10 @@ function waitMapLoad() {
             ecoAdminFeatures.forEach(feature => {
                 if (feature.layer['source-layer'] === 'biomes' && !!feature.properties.label) {
                     geoData.biome.name = feature.properties.label;
-                    geoData.biome.url = wikipediaUrl(feature.properties.label);
+                    geoData.biome.url = ecoWikipediaUrl(feature.properties.label, {lookup: ecoregionWikipedia});
                 } else if (feature.layer['source-layer'] === 'ecoregions' && !!feature.properties.label) {
                     geoData.ecoregion.name = feature.properties.label;
-                    geoData.ecoregion.url = wikipediaUrl(feature.properties.label, {keepCase: true});
+                    geoData.ecoregion.url = ecoWikipediaUrl(feature.properties.label, {lookup: ecoregionWikipedia, keepCase: true});
                 } else if (feature.layer['source-layer'] === 'countries' || feature.layer['source-layer'] === 'states') {
                     geoData.admin.push(feature.properties['NAME'] || feature.properties['name']);
                 }
@@ -255,8 +256,10 @@ Promise.all([waitMapLoad(), waitDocumentReady()])
         const adminString = geoData.admin.length > 0 ?
             ` within the modern boundaries of ${geoData.admin.map((name, index) => index < geoData.admin.length - 1 ? `<b>${name}</b>, ` : `<b>${name}</b>`).join('').replace(/,([^,]*)$/, `${geoData.admin.length == 2 ? '' : ','} and$1`)}, and` :
             '';
+        // url is null when ecoregionWikipedia.json says there is no suitable article (place#90): name only.
+        const ecoLink = ({name, url}) => url ? `<a href="${url}" target="_blank">${name}</a>` : name;
         const ecoString = geoData.ecoregion.name ?
-            ` within the <a href="${geoData.ecoregion.url}" target="_blank">${geoData.ecoregion.name}</a> ecoregion${geoData.biome.name ? ` and <a href="${geoData.biome.url}" target="_blank">${geoData.biome.name}</a> biome` : ''}` :
+            ` within the ${ecoLink(geoData.ecoregion)} ecoregion${geoData.biome.name ? ` and ${ecoLink(geoData.biome)} biome` : ''}` :
             '';
         $('<p class="map-data">').addClass('mb-1').html(`
 		    It lies${elevationString}${adminString}${ecoString}.

@@ -18,3 +18,22 @@ export function wikipediaSlug(label, {keepCase = false} = {}) {
 export function wikipediaUrl(label, opts) {
     return `https://en.wikipedia.org/wiki/${wikipediaSlug(label, opts)}`;
 }
+
+// URL for an exact article title (as returned by the MediaWiki API, spaces not underscores).
+export function wikipediaTitleUrl(title) {
+    const path = encodeURIComponent(title.replace(/ /g, '_')).replace(/%2C/g, ',').replace(/%2F/g, '/');
+    return `https://en.wikipedia.org/wiki/${path}`;
+}
+
+// Lookup first, generated slug second (place#90). `lookup` is ecoregionWikipedia.json:
+//   label -> exact title  when the generated slug is missing/wrong on en.wikipedia.org;
+//   label -> null         when there is no suitable article (caller shows the name without a link).
+// Labels not in the lookup were verified (2026-11-29) to resolve via the generated slug.
+// Passed in rather than imported so this file stays importable under plain node.
+export function ecoWikipediaUrl(label, {lookup = {}, keepCase = false} = {}) {
+    if (Object.prototype.hasOwnProperty.call(lookup, label)) {
+        const title = lookup[label];
+        return title === null ? null : wikipediaTitleUrl(title);
+    }
+    return wikipediaUrl(label, {keepCase});
+}
