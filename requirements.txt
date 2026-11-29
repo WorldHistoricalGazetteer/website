@@ -130,7 +130,7 @@ rich==12.6.0
 s3transfer==0.19.1
 scikit-learn>=1.0
 sendgrid==6.11.0
-sentry-sdk[django]
+sentry-sdk[django]>=2.75,<3  # 3.x removed Hub (PR #547 fixed the debug route); re-test before lifting the cap
 shapely==2.0.6
 shellingham==1.5.0.post1
 simpleeval==1.0.7
