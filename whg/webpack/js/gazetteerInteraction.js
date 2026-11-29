@@ -1001,7 +1001,14 @@ function _bindPopupTooltips() {
 // popup) into the clear. Nothing moves when the popup already fits. If even
 // the best clear area is too short for the popup (a landscape phone), the
 // floating controls fold down to the search-input row while the popup is open
-// (``#floating_search.popup-compact``, atlas.css). Wide screens are untouched.
+// (``#floating_search.popup-compact``, atlas.css).
+//
+// At 992 px and wider (place#333) MapLibre's own placement stands unless it
+// leaves the popup cut off by the visible map or under a floating control (a
+// short window: a landscape tablet at 992 x 400, a laptop window with little
+// height). Then the same fit runs (height capped to the clear area, the body
+// scrolling; anchor fixed, smallest pan), without folding the controls. A
+// popup that already fits as MapLibre placed it is untouched.
 
 const FIT_NARROW_MQ = '(max-width: 991.98px)';
 const FIT_MARGIN = 8;             // px kept between the popup and the clear area's edges
@@ -1009,6 +1016,7 @@ const FIT_MIN_HEIGHT = 200;       // a popup capped below this folds the control
 const FIT_MAX_WIDTH = 400;        // the popup's own maxWidth (and atlas.css max-width)
 const FIT_MAX_PANS = 2;           // per opening (and per content resize): no runaway loops
 const FIT_COMPACT_CLASS = 'popup-compact';
+const FIT_CAPPED_CLASS = 'whg-popup-capped';   // on the popup while its height is capped
 
 function _fitIsNarrow() {
     try { return window.matchMedia(FIT_NARROW_MQ).matches; } catch (e) { return false; }
@@ -1350,7 +1358,8 @@ export default class GazetteerInteraction {
 
     /* ── Narrow-screen placement (place#331; see the helpers above) ── */
 
-    /** Fit the open popup on the next frame (coalesced). No-op on wide screens. */
+    /** Fit the open popup on the next frame (coalesced). On wide screens a
+     *  no-op unless MapLibre's placement leaves the popup cut off (place#333). */
     _scheduleFit() {
         if (this._fitRaf) return;
         this._fitRaf = requestAnimationFrame(() => {
@@ -1362,10 +1371,6 @@ export default class GazetteerInteraction {
     _fitPopupClear() {
         const popup = this._popup;
         if (!this.map || !popup || !popup.isOpen() || !this._fitReady) return;
-        if (!_fitIsNarrow()) {
-            if (this._fitActive) this._fitUndo();   // e.g. a window widened past 992 px
-            return;
-        }
         // Wait out a camera move (a Place List row's fit, the deep link's jump):
         // the clear area is judged where the map comes to rest.
         if (this.map.isMoving()) {
@@ -1377,10 +1382,25 @@ export default class GazetteerInteraction {
         }
         const el = popup.getElement();
         if (!el) return;
+        const narrow = _fitIsNarrow();
+        if (!narrow) {
+            // Wide screens (place#333): MapLibre's own placement, unless that
+            // leaves the popup cut off by the visible map or under a floating
+            // control (a short window: 992 x 400, a landscape tablet; a laptop
+            // window with little height). Judged afresh each time from
+            // MapLibre's placement, so a window made tall again gets it back,
+            // and a popup that already fits is never touched.
+            if (this._fitActive) {
+                this._fitUndo();
+                popup.setOffset(popup.options.offset);   // re-place now (Popup._update)
+            }
+            if (this._fitClearAsPlaced(el)) return;
+        }
         this._fitActive = true;
         this._fitWatch(el);
         const mapEl = this.map.getContainer();
-        const fs = document.getElementById('floating_search');
+        // The controls fold only in the narrow layout (atlas.css).
+        const fs = narrow ? document.getElementById('floating_search') : null;
         // First with the controls as they are; fold them only if the popup
         // would otherwise be cut short.
         if (fs) fs.classList.remove(FIT_COMPACT_CLASS);
@@ -1407,6 +1427,7 @@ export default class GazetteerInteraction {
             const inner = el.querySelector('.whg-gazetteer-popup');
             const chrome = natural - (inner ? inner.offsetHeight : 0);   // tip
             el.style.setProperty('--whg-popup-max-h', `${Math.max(80, Math.floor(h - chrome))}px`);
+            el.classList.add(FIT_CAPPED_CLASS);
         }
         this._fitSize = [el.offsetWidth, el.offsetHeight];
         // Already wholly in the clear (as placed now): leave it, and the map, alone.
@@ -1426,6 +1447,18 @@ export default class GazetteerInteraction {
         this.map.panBy([-dx, -dy], { duration: reduce ? 0 : 300 });
     }
 
+    /** Whether the popup, as placed now, lies wholly inside the visible map (the
+     *  map container clipped to the viewport) and clear of every floating control. */
+    _fitClearAsPlaced(el) {
+        const mapEl = this.map.getContainer();
+        const m = _fitBox(mapEl), b = _fitBox(el);
+        const v = {
+            left: Math.max(m.left, 0), top: Math.max(m.top, 0),
+            right: Math.min(m.right, window.innerWidth), bottom: Math.min(m.bottom, window.innerHeight),
+        };
+        return _fitInside(b, v) && !_fitObstacles(mapEl).some((o) => _fitOverlaps(b, o));
+    }
+
     /** The best placement for the popup in the visible map's clear area:
      *  ``{c, h, t, natural, p}`` (clear rect inset by the margin, popup height
      *  to use, target point + anchor, uncapped height, current point), or null
@@ -1434,6 +1467,7 @@ export default class GazetteerInteraction {
     _fitPlan(el, mapEl) {
         const popup = this._popup;
         el.style.removeProperty('--whg-popup-max-h');
+        el.classList.remove(FIT_CAPPED_CLASS);
         const m = _fitBox(mapEl);
         const v = {
             left: Math.max(m.left, 0), top: Math.max(m.top, 0),
@@ -1489,7 +1523,10 @@ export default class GazetteerInteraction {
         if (fs) fs.classList.remove(FIT_COMPACT_CLASS);
         if (this._popup) {
             const el = this._popup.getElement && this._popup.getElement();
-            if (el) el.style.removeProperty('--whg-popup-max-h');
+            if (el) {
+                el.style.removeProperty('--whg-popup-max-h');
+                el.classList.remove(FIT_CAPPED_CLASS);
+            }
             try {
                 delete this._popup.options.anchor;   // MapLibre's auto-anchoring again
                 this._popup.setMaxWidth(`${FIT_MAX_WIDTH}px`);

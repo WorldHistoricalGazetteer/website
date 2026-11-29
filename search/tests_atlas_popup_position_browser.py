@@ -36,14 +36,25 @@ near the right edge, the worst case):
   returns that control (or a child of it);
 * the deep link's ``&z=`` zoom still applies (the fit pans, it never zooms).
 
-At 1280x800 the popup's box and the map centre are the same, within 1 px,
-as the baseline build's (``WHG_ATLAS_BASELINE_BUNDLE_DIR``: the same source
-with this change reverted), for all three paths.
+place#333: the same checks at 992x400 and 1024x500, the desktop layout
+(>= 992 px) on a short viewport, where the popup used to run off the bottom of
+the map or open under the floating controls; MapLibre's placement is kept on
+wide screens unless it leaves the popup cut off or covered, and then the same
+fit runs (height capped, body scrolling).
 
-How each check can fail: ``test_baseline_bundle_fails_on_a_phone`` runs the
-deep-link check against the baseline build at 390x844 and asserts it FAILS
-(header covered), so the phone checks are not checks of something always
-true; the harness check reports "never" on a page with no Atlas. Skipped
+At 1280x800, wherever the baseline build's popup was already clear, the popup's
+box and the map centre are the same, within 1 px, as the baseline's; where the
+baseline's popup was NOT clear (the contributed popup's corner under the date
+control, deep link and row), the popup is now clear. The baseline build
+(``WHG_ATLAS_BASELINE_BUNDLE_DIR``) is the source with the popup fit switched
+off (``_fitPopupClear`` returning at once), so it stands for the build before
+both place#331 and place#333.
+
+How each check can fail: ``test_baseline_bundle_fails_on_a_phone`` and
+``test_baseline_bundle_fails_on_a_short_wide_screen`` run the deep-link check
+against the baseline build at 390x844 and 992x400 and assert it FAILS (header
+covered / popup off the map), so these checks are not checks of something
+always true; the harness check reports "never" on a page with no Atlas. Skipped
 loudly without Playwright, WHG_BROWSER_TESTS=1, or (the comparisons) a
 baseline build.
 """
@@ -71,6 +82,9 @@ except ImportError:  # pragma: no cover
 
 PHONES = ((390, 844), (360, 740), (844, 390))
 WIDE = (1280, 800)
+# The desktop layout (>= 992 px) on a short viewport: a landscape tablet, a
+# laptop window with little height (place#333).
+SHORT_WIDE = ((992, 400), (1024, 500))
 
 # Everything the checks read, in one main-world call: the popup (whole
 # container, tip included), the visible map area, the floating controls, and a
@@ -103,6 +117,9 @@ MEASURE = """(() => {
         popup: box(pop), view, obstacles,
         hits: targets.map(hit), close: close ? hit(close) : null,
         actions: pop.querySelectorAll('.popup-rec-act').length,
+        body: (() => { const b = pop.querySelector('.whg-gazetteer-popup .popup-body');
+            return b ? {scroll: b.scrollHeight, client: b.clientHeight,
+                        overflow: getComputedStyle(b).overflowY} : null; })(),
         title: (pop.querySelector('.popup-title') || {}).textContent || null,
         moving: map.isMoving(), zoom: map.getZoom(), center: [c.lng, c.lat],
         vw: innerWidth, vh: innerHeight,
@@ -318,8 +335,8 @@ class AtlasPopupPositionTests(LiveServerTestCase):
         page.wait_for_timeout(200)
         page.screenshot(path=os.path.join(SHOT_DIR, f"popup-pos-{name}.png"))
 
-    def _check_phones(self, path_name, opener):
-        for width, height in PHONES:
+    def _check_phones(self, path_name, opener, sizes=PHONES):
+        for width, height in sizes:
             for label, pid, title, idx in self.records:
                 with self.subTest(path=path_name, size=f"{width}x{height}", record=label):
                     ctx, page, console = self._page(width, height)
@@ -332,6 +349,12 @@ class AtlasPopupPositionTests(LiveServerTestCase):
                     probs = _problems(m)
                     self.assertFalse(probs, f"{probs}\n{m}\nconsole tail: {console[-6:]}")
                     self.assertFalse([c for c in console if c.startswith("pageerror")], console)
+                    body = m["body"]
+                    if body and body["scroll"] > body["client"] + 1:
+                        # Capped: what is cut off must be reachable by scrolling.
+                        self.assertIn(body["overflow"], ("auto", "scroll"), m)
+                    print(f"[popup position] {path_name} {label} {width}x{height}: popup {m['popup']} "
+                          f"view {m['view']} body {body}")
                     ctx.close()
 
     # ── tests ──────────────────────────────────────────────────────────────
@@ -372,10 +395,37 @@ class AtlasPopupPositionTests(LiveServerTestCase):
     def test_map_click_popup_is_clear_on_a_phone(self):
         self._check_phones("click", self._via_click)
 
+    # place#333: the desktop layout on a short viewport. The popup used to run
+    # off the bottom of the map (prod, 992x400: popup box top 267, bottom 536).
+    def test_deep_link_popup_is_clear_on_a_short_wide_screen(self):
+        self._check_phones("deeplink", self._via_deep_link, SHORT_WIDE)
+
+    def test_place_list_row_popup_is_clear_on_a_short_wide_screen(self):
+        self._check_phones("row", self._via_row, SHORT_WIDE)
+
+    def test_map_click_popup_is_clear_on_a_short_wide_screen(self):
+        self._check_phones("click", self._via_click, SHORT_WIDE)
+
+    @unittest.skipUnless(BASELINE_DIR, "set WHG_ATLAS_BASELINE_BUNDLE_DIR to compare with a baseline build")
+    def test_baseline_bundle_fails_on_a_short_wide_screen(self):
+        """Control: the pre-place#333 build at 992x400 lets the popup run off the
+        bottom of the map (so the short-wide checks can fail)."""
+        for label, pid, title, idx in self.records:
+            with self.subTest(record=label):
+                ctx, page, console = self._page(992, 400, bundle_dir=BASELINE_DIR)
+                m = self._via_deep_link(page, console, pid, idx)
+                self._shot(page, f"baseline-deeplink-{label}-992x400")
+                self.assertIsNotNone(m, f"no settled popup; console tail: {console[-8:]}")
+                self.assertEqual(m["title"], title)
+                print(f"[popup position] BASELINE deeplink {label} 992x400: popup {m['popup']} view {m['view']}")
+                self.assertNotEqual(_problems(m), [], m)
+                ctx.close()
+
     @unittest.skipUnless(BASELINE_DIR, "set WHG_ATLAS_BASELINE_BUNDLE_DIR to compare with a baseline build")
     def test_wide_screen_popup_is_unchanged(self):
         """At 1280x800 the popup box and the map centre are those of the baseline
-        build (within 1 px / 1e-6 degree), for all three paths and both records."""
+        build (within 1 px / 1e-6 degree), for all three paths and both records,
+        wherever the baseline popup was clear; where it was not, it is now."""
         def measure(bundle_dir, opener, pid, idx):
             ctx, page, console = self._page(*WIDE, bundle_dir=bundle_dir)
             m = opener(page, console, pid, idx)
@@ -388,6 +438,11 @@ class AtlasPopupPositionTests(LiveServerTestCase):
                 with self.subTest(path=path_name, record=label):
                     now = measure(BUNDLE_DIR, opener, pid, idx)
                     was = measure(BASELINE_DIR, opener, pid, idx)
+                    if _problems(was):
+                        print(f"[popup position] 1280x800 {path_name} {label}: baseline not clear "
+                              f"{_problems(was)}; now {now['popup']} {_problems(now) or 'clear'}")
+                        self.assertFalse(_problems(now), f"{_problems(now)}\n{now}")
+                        continue
                     for a, b in zip(now["popup"], was["popup"]):
                         self.assertAlmostEqual(a, b, delta=1.0, msg=f"{now['popup']} vs {was['popup']}")
                     for a, b in zip(now["center"], was["center"]):

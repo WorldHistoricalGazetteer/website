@@ -1796,8 +1796,9 @@ a.pl-chip.pl-aat { cursor: pointer; }
     min-width: 260px;
     display: flex;
     flex-direction: column;
-    /* On a narrow screen the popup fit (gazetteerInteraction.js, place#331) caps
-       this to the map's clear area when the popup would not otherwise fit. */
+    /* The popup fit (gazetteerInteraction.js; place#331 narrow screens, place#333
+       short wide ones) caps this to the map's clear area when the popup would
+       not otherwise fit; the body then scrolls. */
     max-height: var(--whg-popup-max-h, 70vh);
 }
 
@@ -1945,6 +1946,13 @@ a.pl-chip.pl-aat { cursor: pointer; }
     flex: 1 1 auto;
     min-height: 0;
 }
+
+/* A capped popup (the fit above) whose header, chips and footers leave its
+   body only a sliver: the body keeps a few lines and the popup itself scrolls
+   for the rest, so the footers stay reachable (place#333; 992 x 400 left the
+   body 6 px tall). Class set and cleared by gazetteerInteraction.js. */
+.maplibregl-popup.whg-popup-capped .whg-gazetteer-popup { overflow-y: auto; }
+.maplibregl-popup.whg-popup-capped .whg-gazetteer-popup .popup-body { min-height: 4.5em; }
 
 /* "Source & licence" attribution footer + colour-coded licence badge. */
 .whg-gazetteer-popup .popup-attribution {
