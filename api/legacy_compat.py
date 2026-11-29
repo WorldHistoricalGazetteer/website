@@ -357,13 +357,16 @@ def _compat_member(plan, request):
 
 
 def _candidate_feature(c, request):
+    from api.views_entity import w3id_place_iri
     pid = str(c.get("id") or "")
     place_id = pid[len("place:"):] if pid.startswith("place:") else pid
     point = c.get("repr_point")
     props = {"title": c.get("name"), "place_id": place_id, "namespace": c.get("namespace"),
              "ccodes": c.get("ccodes") or [], "score": c.get("score"), "match": c.get("match"),
              "alt_names": c.get("alt_names") or [], "place_types": c.get("place_types") or [],
-             "uri": request.build_absolute_uri(f"/entity/place:{place_id}/api")}
+             # place#307: the place's identity, not where it is served. Nothing in WHG reads
+             # this; a client that dereferences it is 303'd by w3id.org to /entity/.../api.
+             "uri": w3id_place_iri(place_id)}
     if "confidence" in c:
         props["confidence"] = c["confidence"]
     return {"type": "Feature", "id": pid,

@@ -292,7 +292,8 @@ class CompatModeTests(_Fixture):
         self.assertEqual(f["properties"]["title"], "London")
         self.assertEqual(f["properties"]["place_id"], "gn:2643743")
         self.assertEqual(f["properties"]["confidence"], 97)
-        self.assertEqual(f["properties"]["uri"], "http://testserver/entity/place:gn:2643743/api")
+        # place#307: the w3id IRI (w3id.org 303s it to /entity/place:gn:2643743/api)
+        self.assertEqual(f["properties"]["uri"], "https://w3id.org/whg/id/place:gn:2643743")
         self.assertEqual(body["parameters"], {"type": "bbox", "sw": "-2,50", "ne": "0,52", "match": "intersects"})
         self.assertEqual(body["attribution"], {"sources": {}})
         self.assertIn("count", body["compat"]["no_equivalent"])
@@ -467,3 +468,21 @@ class DeprecatedModeUnchangedTests(_Fixture):
         self.assertEqual(r.status_code, 200)
         self.assertNotIn("compat", body)
         self.assertEqual(body["features"][0]["properties"]["title"], "Compatville")
+
+
+class CandidateUriTests(SimpleTestCase):
+    """place#307: a compat candidate's ``properties.uri`` is the place's w3id IRI."""
+
+    def uri(self, cid):
+        req = RequestFactory().get("/api/db/", {"name": "x"})
+        return legacy_compat._candidate_feature({"id": cid, "name": "X"}, req)["properties"]["uri"]
+
+    def test_every_namespace_gets_its_w3id_iri(self):
+        for cid, want in (("place:gn:1", "gn:1"), ("gn:1", "gn:1"), ("place:clio:42", "clio:42"),
+                          ("place:whg:12:abc", "whg:12:abc")):
+            self.assertEqual(self.uri(cid), "https://w3id.org/whg/id/place:" + want)
+
+    def test_never_the_served_url(self):
+        u = self.uri("place:gn:1")
+        self.assertNotIn("/entity/", u)
+        self.assertNotIn("testserver", u)
