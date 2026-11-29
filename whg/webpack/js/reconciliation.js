@@ -4075,17 +4075,19 @@ function phoneticEnabled() {
   if (box) return box.checked;
   return !!(project && project.phonetic === true); // default off
 }
-// Languages offered in the override dropdown (value = Symphonym lang code; 'und' = undetermined).
+// Languages offered in the override dropdown (value = Symphonym lang code, EXCEPT 'und',
+// which is not in the vocab and resolves to <UNK>, i.e. no language conditioning).
 // The Symphonym model is conditioned on ~1,900 languages (static/webpack/symphonym/lang_vocab.json);
 // this list is only what we surface. Keep the Celtic languages in it: a Welsh/Irish/Gaelic toponym
 // list embedded as English gets materially worse phonetic matches, and until these were offered the
 // only Latin-script choice was English (detectLang() defaults there). Codes verified against the
 // vocab; anything it doesn't know falls back to <UNK> rather than failing.
 const RECON_LANGS = [
-  ['und', 'Undetermined'], ['en', 'English'],
+  ['en', 'English'],
   ['cy', 'Welsh'], ['ga', 'Irish'], ['gd', 'Scottish Gaelic'], ['gv', 'Manx'], ['kw', 'Cornish'], ['br', 'Breton'],
   ['fr', 'French'], ['de', 'German'], ['es', 'Spanish'], ['it', 'Italian'], ['pt', 'Portuguese'],
   ['nl', 'Dutch'], ['ca', 'Catalan'], ['eu', 'Basque'], ['la', 'Latin'],
+  ['ang', 'Old English'], ['enm', 'Middle English'],
   ['da', 'Danish'], ['no', 'Norwegian'], ['sv', 'Swedish'], ['is', 'Icelandic'], ['fi', 'Finnish'], ['et', 'Estonian'],
   ['pl', 'Polish'], ['cs', 'Czech'], ['sk', 'Slovak'], ['sl', 'Slovene'], ['hu', 'Hungarian'], ['ro', 'Romanian'],
   ['hr', 'Croatian'], ['sr', 'Serbian'], ['bg', 'Bulgarian'], ['uk', 'Ukrainian'], ['ru', 'Russian'],
@@ -4093,6 +4095,7 @@ const RECON_LANGS = [
   ['el', 'Greek'], ['tr', 'Turkish'], ['ar', 'Arabic'], ['fa', 'Persian'], ['he', 'Hebrew'], ['yi', 'Yiddish'],
   ['hi', 'Hindi'], ['ur', 'Urdu'], ['th', 'Thai'], ['vi', 'Vietnamese'], ['id', 'Indonesian'], ['ms', 'Malay'],
   ['sw', 'Swahili'], ['zh', 'Chinese'], ['ja', 'Japanese'], ['ko', 'Korean'],
+  ['und', 'Unknown (no language conditioning)'],
 ];
 // Guess a default language from the dominant non-Latin script across the dataset's names; Latin → English.
 function detectLang() {
@@ -4115,7 +4118,7 @@ function detectLang() {
 }
 function getLang() {
   const sel = el('recon-lang'); if (sel && sel.value) return sel.value;
-  return (project && project.lang) || 'und';
+  return (project && project.lang) || 'en'; // matches detectLang()'s Latin default
 }
 function renderLangControl() {
   const sel = el('recon-lang'); if (!sel || !project) return;
