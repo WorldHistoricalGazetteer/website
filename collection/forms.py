@@ -7,6 +7,15 @@ from .models import Collection, CollectionGroup, CollectionLink
 
 render_tooltip = lazy(lambda: render_to_string('includes/tooltip_contributors.html'), str)
 
+class RemovableFileInput(forms.ClearableFileInput):
+    """File input that honours a ``<name>-clear`` checkbox (place#84) but renders only the
+    bare <input type=file>: the builder templates already show the current file and a
+    "change" link, and add their own "remove" checkbox."""
+
+    def is_initial(self, value):
+        return False
+
+
 class CollectionGroupModelForm(forms.ModelForm):
     # create and/or edit CollectionGroup
     class Meta:
@@ -84,8 +93,8 @@ class CollectionModelForm(forms.ModelForm):
             'webpage': forms.TextInput(attrs={'size': 45}),
             'description': forms.Textarea(attrs={'rows': 2, 'class': 'textarea',
                 'placeholder': 'A single paragraph. Note that a PDF file of any length can be uploaded later as well.'}),
-            'image_file': forms.FileInput(attrs={'class': 'fileinput'}),
-            'file': forms.FileInput(attrs={'class': 'fileinput'}),
+            'image_file': RemovableFileInput(attrs={'class': 'fileinput'}),
+            'file': RemovableFileInput(attrs={'class': 'fileinput'}),
             'datasets': forms.CheckboxSelectMultiple,
             'featured': forms.TextInput(attrs={'size': 3}),
             'group': forms.Select(),

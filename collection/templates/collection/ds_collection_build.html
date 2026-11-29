@@ -130,6 +130,7 @@
                 {{ object.image_file}}
               </a>
               (<a class="show-chooser" href="#">change</a>)
+              <label class="small ms-2"><input type="checkbox" name="{{ form.image_file.html_name }}-clear" value="on"> remove</label>
               {% else %} {# update and there's no image yet #}
               <span id="img_chooser_update" >{{ form.image_file }}</span>
               {% endif %}
@@ -143,6 +144,7 @@
               <i class="far fa-file-pdf linky"></i>
               <a href="/media/{{ form.file.value }}">{{ object.file.url|remove:'/media/collections/' }}</a>
               (<a class="show-chooser" href="#">change</a>)
+              <label class="small ms-2"><input type="checkbox" name="{{ form.file.html_name }}-clear" value="on"> remove</label>
               {% else %} {# update and there's no image yet #}
               <span id="file_chooser_update" >{{ form.file }}</span>
               {% endif %}
