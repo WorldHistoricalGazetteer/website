@@ -165,7 +165,7 @@ class EnrichmentBrowserTests(LiveServerTestCase):
                                    wait_ms)
 
     # Stage 5, Locus page: the gloss is "About this cluster" (#locus_about), and the
-    # environment card sits in #locus_environment_slot; EDOPS only on its button.
+    # environment control is the cluster card's button (the side card was dropped, 2026-12); EDOPS only on click.
     LOCUS_GLOSS = "#locus_about .locus-about-body"
 
     def locus_show_environment(self, page, wait_ms=45000):
@@ -175,7 +175,7 @@ class EnrichmentBrowserTests(LiveServerTestCase):
         idle = page.evaluate("""() => !!(window.__whgEnrichment && window.__whgEnrichment.environment === 'idle'
             && !(window.__whgEnrichment.environmentFetches))""")
         try:
-            page.click("#locus_environment_slot .enr-env-show", timeout=10000)
+            page.click("#locus_result .locus-env-open", timeout=10000)
         except Exception:  # noqa: BLE001 — no button is a finding
             return gloss, idle, False
         return gloss, idle, self.wait_for(page, "window.__whgEnrichment.environment === 'ready'", wait_ms)

@@ -232,10 +232,11 @@ class LocusLayoutBrowserTests(LiveServerTestCase):
                     self.assertFalse(m["aboutHidden"])
                     self.assertGreater(m["facets"], 0, m["facetKeys"])
                     self.assertIn("countries", m["facetKeys"])
-                    # Environment: the card and the cluster card's button are there; nothing asked yet.
-                    self.assertIsNotNone(m["envCard"])
+                    # Environment: only the cluster card's button (the side card was dropped, 2026-12);
+                    # nothing asked yet.
+                    self.assertIsNone(m["envCard"])
                     self.assertEqual(m["envButtons"], 1)
-                    self.assertIn("Show environment", m["sideText"])
+                    self.assertNotIn("Show environment", m["sideText"])
                     self.assertEqual((m["env"], m["envFetches"]), ("idle", 0))
                     self.assertEqual(self.env_posts, [], "the environment endpoint was asked on load")
                     self.assertEqual(self.edops.calls, [], "EDOPS was asked on load")
@@ -280,7 +281,7 @@ class LocusLayoutBrowserTests(LiveServerTestCase):
         self.assertEqual((self.env_posts, len(self.edops.calls)), (["POST"], 1))
         page.keyboard.press("Escape")
         self.assertTrue(_poll(page, "!document.querySelector('.enr-env-modal.show')", 5), "the modal did not close")
-        page.click("#locus_environment_slot .enr-env-show")                       # the side card: a reopen
+        page.click("#locus_result .locus-env-open")                               # the cluster card's button: a reopen
         self.assertTrue(_poll(page, "!!document.querySelector('.enr-env-modal.show')", 5))
         time.sleep(0.5)
         self.assertEqual(page.evaluate("window.__whgEnrichment.environmentFetches"), 1)

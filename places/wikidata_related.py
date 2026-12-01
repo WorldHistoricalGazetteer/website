@@ -22,6 +22,13 @@ Three FIXED query templates, values only from ``Circle`` (floats):
   or start time (P580). ("event" has ~60,000 subclasses: not walkable in time.)
 
 Each kind is TWO queries (rank, then label the top ``MAX_ITEMS``); one-shot forms timed out.
+
+Language: the page sends an ordered list (``parse_langs``): the user's preferred language
+(profile, ``?lang=``), then the browser's languages, then English. Labels, each item's Wikipedia
+article and its one-paragraph extract (MediaWiki API, CC BY-SA 4.0, attributed in the modal)
+are taken in the first language of the list that has them. Items with no article in any listed
+language keep their Wikidata link only. Stage 1 (the ranking) does not depend on language, so it
+is cached on its own and a change of language costs only stage 2.
 Ranked by Wikimedia sitelinks, a measure of how widely documented an item is, NOT importance.
 Cached 12 h per (kind, circle); failures are distinct statuses and never cached. Wikidata is CC0.
 """
@@ -52,6 +59,13 @@ MIN_RADIUS_KM = 3.0
 MAX_RADIUS_KM = 25.0     # beyond this the query service times out in dense places
 MIN_BUFFER_KM = 2.0
 BUFFER_FRACTION = 0.25
+
+MAX_LANGS = 5
+EXTRACT_CHARS = 240
+EXTRACT_BATCH = 20       # MediaWiki's limit for intro extracts per request
+EXTRACT_TIMEOUT = 6
+EXTRACT_MIN_BUDGET = 8   # seconds left below which extracts are skipped (they are optional)
+_LANG_RE = re.compile(r"^[a-z]{2,3}$")
 
 KINDS = ("people", "archaeology", "events")
 QID_RE = re.compile(r"^Q[1-9][0-9]{0,11}$")
@@ -119,6 +133,22 @@ def circle_for_members(members: list) -> "Circle | None":
     return circle_for(points_from_members(members))
 
 
+def parse_langs(raw) -> list:
+    """An ordered, validated language list from a ``fr,de-CH,en`` string or a list: primary
+    subtags only, lower case, letters only (a Wikipedia host is ``<code>.wikipedia.org``, so
+    nothing else may through), no duplicates, at most ``MAX_LANGS``, ``en`` always present
+    (last if the caller did not list it). The pseudo-code ``local`` is ignored."""
+    items = raw.split(",") if isinstance(raw, str) else (raw if isinstance(raw, (list, tuple)) else [])
+    out = []
+    for x in items:
+        code = str(x).strip().lower().split("-")[0].split("_")[0]
+        if _LANG_RE.match(code) and code not in out:
+            out.append(code)
+    if "en" in out[:MAX_LANGS]:
+        return out[:MAX_LANGS]
+    return out[:MAX_LANGS - 1] + ["en"]
+
+
 def _around(c: Circle, var: str) -> str:
     return (f'SERVICE wikibase:around {{ ?{var} wdt:P625 ?loc . '
             f'bd:serviceParam wikibase:center "Point({c.lon:.3f} {c.lat:.3f})"^^geo:wktLiteral ; '
@@ -149,18 +179,24 @@ _DETAIL_OPTIONAL = {
 _DETAIL_SELECT = {"people": "?start ?end ?bpLabel ?dpLabel", "archaeology": "", "events": "?start ?end ?pit"}
 
 
-def build_detail_query(kind: str, item_qids: list) -> str:
-    """Stage 2: label, description, English Wikipedia article, dates (and for people, the
-    birth and death places) for the ranked items."""
+def build_detail_query(kind: str, item_qids: list, langs: "list | None" = None) -> str:
+    """Stage 2: label (in ``langs`` order), description, Wikipedia article in any of ``langs``,
+    dates (and for people, the birth and death places) for the ranked items."""
     if kind not in KINDS:
         raise ValueError(f"unknown kind {kind!r}")
     clean = [q for q in item_qids if isinstance(q, str) and QID_RE.match(q)]
     if not clean or len(clean) != len(item_qids):
         raise ValueError("every QID must match Q<digits>")
+    langs = parse_langs(langs or ["en"])
     values = " ".join(f"wd:{q}" for q in clean)
+    # One constant pattern per language, UNIONed: `VALUES ?site` inside the OPTIONAL made the
+    # query service time out on 60 items (measured 2026-12-01); this form takes ~4 s.
+    articles = " UNION ".join(f"{{ ?wp schema:about ?item ; schema:isPartOf <https://{lg}.wikipedia.org/> }}" for lg in langs)
+    label_langs = ",".join(langs + ["mul"])
     return (f"SELECT ?item ?itemLabel ?itemDescription ?wp {_DETAIL_SELECT[kind]} WHERE {{\n  VALUES ?item {{ {values} }}\n"
-            f"  OPTIONAL {{ ?wp schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/> . }}\n"
-            f"  {_DETAIL_OPTIONAL[kind]}\n  {_LABELS}\n}}")
+            f"  OPTIONAL {{ {articles} }}\n"
+            f"  {_DETAIL_OPTIONAL[kind]}\n"
+            f'  SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{label_langs}". }}\n}}')
 
 
 def _running_tests() -> bool:
@@ -238,10 +274,18 @@ def _qid_of(uri):
     return q if QID_RE.match(q) else None
 
 
-def _wikipedia_url(u):
-    if isinstance(u, str) and re.match(r"^https://en\.wikipedia\.org/wiki/[^\s]+$", u):
-        return u
-    return None
+_WP_URL = re.compile(r"^https://([a-z]{2,3})\.wikipedia\.org/wiki/[^\s]+$")
+
+
+def _wikipedia_url(u, langs=None):
+    """The URL if it is a desktop Wikipedia article in one of ``langs`` (default: any), else None."""
+    m = _WP_URL.match(u) if isinstance(u, str) else None
+    return u if m and (langs is None or m.group(1) in langs) else None
+
+
+def _wp_lang(u):
+    m = _WP_URL.match(u or "")
+    return m.group(1) if m else None
 
 
 def rank(kind: str, rows: list) -> tuple:
@@ -262,7 +306,7 @@ def rank(kind: str, rows: list) -> tuple:
     return ordered[:MAX_ITEMS], len(rows) >= ROW_LIMIT, len(ordered) > MAX_ITEMS
 
 
-def decorate(ranked: list, rows: list) -> tuple:
+def decorate(ranked: list, rows: list, langs: "list | None" = None) -> tuple:
     """``(items, unlabelled)``: the ranked items joined to stage 2's rows. An item whose
     label is only its own QID (no label in any asked language), or that stage 2 did not
     return, is counted, not shown. ``roles`` (people) reads ``born in X`` / ``died in Y``."""
@@ -274,7 +318,10 @@ def decorate(ranked: list, rows: list) -> tuple:
         d = by.setdefault(qid, {"label": "", "description": "", "wp": None, "start": None, "end": None, "roles": []})
         d["label"] = d["label"] or (_val(r, "itemLabel") or "")
         d["description"] = d["description"] or (_val(r, "itemDescription") or "")
-        d["wp"] = d["wp"] or _wikipedia_url(_val(r, "wp"))
+        wp = _wikipedia_url(_val(r, "wp"), langs)
+        # the article in the earliest-listed language wins (the query returns one row per language)
+        if wp and (d["wp"] is None or langs.index(_wp_lang(wp)) < langs.index(_wp_lang(d["wp"]))):
+            d["wp"] = wp
         for key, word in (("bpLabel", "born in"), ("dpLabel", "died in")):
             place = _val(r, key)
             if place and not QID_RE.match(place):
@@ -299,43 +346,122 @@ def decorate(ranked: list, rows: list) -> tuple:
     return items, unlabelled
 
 
-def cache_key(kind: str, c: Circle) -> str:
+def _title_of(url: str) -> str:
+    from urllib.parse import unquote
+    return " ".join(unquote(url.rsplit("/wiki/", 1)[-1]).replace("_", " ").split())
+
+
+def _wp_transport(lang: str, params: dict, timeout: float) -> tuple:
+    if _running_tests():
+        raise RuntimeError("Wikipedia is not called from automated tests")
+    import requests
+    resp = requests.get(f"https://{lang}.wikipedia.org/w/api.php", params=params, timeout=(CONNECT_TIMEOUT, timeout),
+                        headers={"Accept": "application/json", "User-Agent": USER_AGENT})
+    return resp.status_code, resp.text
+
+
+def add_extracts(items: list, deadline: "float | None" = None) -> bool:
+    """Set ``extract`` (a short plain-text introduction, ``EXTRACT_CHARS`` at most) and
+    ``extract_lang`` on items that have a Wikipedia article, in place. Optional: returns False
+    if any batch failed or time ran out (the caller then does not cache the answer, so the next
+    ask tries again); items simply lack an extract."""
+    import json
+    import time
+    by_lang = {}
+    for it in items:
+        lg = _wp_lang(it.get("wikipedia_url"))
+        if lg:
+            by_lang.setdefault(lg, []).append(it)
+    ok = True
+    for lg, group in by_lang.items():
+        for i in range(0, len(group), EXTRACT_BATCH):
+            batch = group[i:i + EXTRACT_BATCH]
+            left = EXTRACT_TIMEOUT if deadline is None else min(EXTRACT_TIMEOUT, deadline - time.monotonic())
+            if left < 2 or (deadline is not None and deadline - time.monotonic() < EXTRACT_MIN_BUDGET - EXTRACT_TIMEOUT):
+                return False
+            params = {"action": "query", "prop": "extracts", "exintro": 1, "explaintext": 1, "exchars": EXTRACT_CHARS,
+                      "exlimit": EXTRACT_BATCH, "redirects": 1, "format": "json", "formatversion": 2,
+                      "titles": "|".join(_title_of(it["wikipedia_url"]) for it in batch)}
+            try:
+                code, text = _wp_transport(lg, params, left)
+                q = json.loads(text)["query"] if code == 200 else None
+            except Exception:  # noqa: BLE001 — optional: a failure is a missing extract
+                q = None
+            if not isinstance(q, dict):
+                ok = False
+                continue
+            alias = {}
+            for m in (q.get("normalized") or []) + (q.get("redirects") or []):
+                if isinstance(m, dict) and m.get("from") and m.get("to"):
+                    alias[m["from"]] = m["to"]
+            got = {p.get("title"): (p.get("extract") or "").strip() for p in q.get("pages") or [] if isinstance(p, dict)}
+            for it in batch:
+                t = _title_of(it["wikipedia_url"])
+                for _ in range(3):
+                    t = alias.get(t, t)
+                ex = got.get(t)
+                if ex:
+                    it["extract"] = ex[:EXTRACT_CHARS + 40]
+                    it["extract_lang"] = lg
+    return ok
+
+
+def cache_key(kind: str, c: Circle, langs: "list | None" = None) -> str:
     canon = f"v{CACHE_VERSION}|{kind}|{c.lon:.3f}|{c.lat:.3f}|{c.radius_km:.1f}"
+    if langs is not None:
+        canon += "|" + ",".join(langs)
     return "wdrel:" + hashlib.sha256(canon.encode("utf-8")).hexdigest()
 
 
-def fetch_related(kind: str, c: "Circle | None") -> dict:
+def _cache_get(key):
+    from django.core.cache import cache
+    try:
+        return cache.get(key)
+    except Exception:  # noqa: BLE001 — an unreadable cache means "ask again"
+        return None
+
+
+def _cache_set(key, value):
+    from django.core.cache import cache
+    try:
+        cache.set(key, value, CACHE_SECONDS)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def fetch_related(kind: str, c: "Circle | None", langs=None) -> dict:
     """The endpoint payload for one kind over circle ``c``. Never raises: every failure is a
     ``status`` the page words as what it is ("could not be reached" is not "none found")."""
-    from django.core.cache import cache
-    base = {"kind": kind, "source": "Wikidata (CC0)", "circle": c.as_dict() if c else None}
+    langs = parse_langs(langs)
+    base = {"kind": kind, "source": "Wikidata (CC0)", "circle": c.as_dict() if c else None, "langs": langs}
     if kind not in KINDS:
         return {**base, "status": STATUS_UNAVAILABLE, "items": [], "detail": "unknown kind"}
     if c is None:
         return {**base, "status": STATUS_NO_LOCATION, "items": []}
     base["query_url"] = WDQS_UI + quote(build_query(kind, c), safe="")
-    key = cache_key(kind, c)
-    try:
-        hit = cache.get(key)
-    except Exception:  # noqa: BLE001 — an unreadable cache means "ask Wikidata"
-        hit = None
+    hit = _cache_get(cache_key(kind, c, langs))
     if hit is not None:
         return {**base, **hit, "cached": True}
     try:
         import time
         deadline = time.monotonic() + TOTAL_BUDGET
-        ranked, row_cap, item_cap = rank(kind, _run(build_query(kind, c), deadline))
+        stage1 = _cache_get(cache_key(kind, c))                 # language-free: shared by every language
+        if stage1 is None:
+            ranked, row_cap, item_cap = rank(kind, _run(build_query(kind, c), deadline))
+            stage1 = {"ranked": ranked, "row_cap": row_cap, "item_cap": item_cap}
+            _cache_set(cache_key(kind, c), stage1)
+        ranked = stage1["ranked"]
         if ranked:
-            items, unlabelled = decorate(ranked, _run(build_detail_query(kind, [r["qid"] for r in ranked]), deadline))
+            rows = _run(build_detail_query(kind, [r["qid"] for r in ranked], langs), deadline)
+            items, unlabelled = decorate(ranked, rows, langs)
+            extracts_ok = add_extracts(items, deadline)
         else:
-            items, unlabelled = [], 0
+            items, unlabelled, extracts_ok = [], 0, True
     except _Failure as f:
         logger.warning("wikidata related %s %s: %s %s", kind, c.as_dict(), f.status, f.detail)
         return {**base, "status": f.status, "items": [], "detail": f.detail}
     body = {"status": STATUS_OK, "items": items, "unlabelled_omitted": unlabelled,
-            "truncated": bool(row_cap or item_cap), "shown_cap": MAX_ITEMS}
-    try:
-        cache.set(key, body, CACHE_SECONDS)
-    except Exception:  # noqa: BLE001
-        pass
+            "truncated": bool(stage1["row_cap"] or stage1["item_cap"]), "shown_cap": MAX_ITEMS}
+    if extracts_ok:
+        _cache_set(cache_key(kind, c, langs), body)             # a degraded answer is shown, not kept
     return {**base, **body, "cached": False}

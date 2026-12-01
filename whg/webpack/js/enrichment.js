@@ -23,7 +23,9 @@
 //     onData(data) is called with the whole JSON on success: data.wikipedia is there.
 // mountEnvironmentCard(containerEl, {fetchEnvironment, title = 'Environment', cap,
 //                      invitation, headingTag = 'h2'}) -> {open(), element}
-//     A compact card (title, EDOPS badge, one sentence, "Show environment" button).
+//     A compact card (title, EDOPS badge, one sentence, "Show environment" button); or, with
+//     {headless: true}, no card (the caller owns the button and calls open()); or, with
+//     {extraActionsHTML}, a card whose one button row also holds those buttons.
 //     NOTHING is fetched until the button is clicked; then fetchEnvironment() is called
 //     and the answer is shown in a Bootstrap modal built on demand (bands A-E/T, scope
 //     and level wording, attribution and 'research prototype' note as in Stage 3). The
@@ -113,7 +115,8 @@ export function recordFetcher(url) {
 
 /** Record page: GET `<base><kind>/` (the beta Wikidata People / Archaeology / Events). */
 export function recordKindFetcher(base) {
-    return (kind) => getJSON(`${base}${encodeURIComponent(kind)}/`);
+    return (kind, langs = []) => getJSON(`${base}${encodeURIComponent(kind)}/`
+        + (langs.length ? `?langs=${encodeURIComponent(langs.join(','))}` : ''));
 }
 
 // A wd: hit's Wikipedia sitelinks, if the hit carries `links` (the gateway search model
@@ -142,7 +145,10 @@ export function locusFetchers(members) {
         method: 'POST', body: JSON.stringify({ members: slim }),
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRFToken': window.csrfToken || '' },
     });
-    const wikidata = (kind) => post(`/atlas/locus/wikidata/${encodeURIComponent(kind)}/`)();
+    const wikidata = (kind, langs = []) => getJSON(`/atlas/locus/wikidata/${encodeURIComponent(kind)}/`, {
+        method: 'POST', body: JSON.stringify({ members: slim, langs }),
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRFToken': window.csrfToken || '' },
+    });
     return { gloss: post('/atlas/locus/gloss/'), environment: post('/atlas/locus/environment/'), wikidata, cap };
 }
 
@@ -439,24 +445,39 @@ let modalSeq = 0;
 
 const DEFAULT_INVITATION = 'River basin, climate and land-use figures for where these records lie, from EDOPS, '
     + 'a research service outside WHG. Nothing is looked up or sent until you ask.';
+// Said inside the modal itself, above the answer, wherever the button sits: the card's
+// invitation used to be the only place a visitor learnt EDOPS is outside WHG.
+const EDOPS_DISCLOSURE = 'From EDOPS, a research service outside WHG. Opening this sent EDOPS the locations of '
+    + 'these records that anyone can see, and nothing else.';
 
-/** The compact Environment card; EDOPS is asked only on click (see the contract). */
+/** The Environment control; EDOPS is asked only on click (see the contract).
+ * Default: a compact card with the button. ``headless``: no card at all, the caller owns the
+ * button(s) and calls ``open()`` (the Locus page: its cluster card has the button).
+ * ``extraActionsHTML``: more buttons set beside Environment in the card's one row (the Record
+ * page's Wikidata buttons); the card is then titled ``title`` with no EDOPS badge. */
 export function mountEnvironmentCard(containerEl, {
     fetchEnvironment, title = 'Environment', cap = null, invitation = DEFAULT_INVITATION, headingTag = 'h2',
-    edopsModal = false,
+    edopsModal = false, headless = false, extraActionsHTML = '',
 } = {}) {
     if (!containerEl || typeof fetchEnvironment !== 'function') return null;
     const n = ++modalSeq;
     const tag = /^h[2-6]$/.test(headingTag) ? headingTag : 'h2';
-    containerEl.innerHTML = `<div class="rs-card rs-icon-environment enr-env-card">
-        <${tag} class="rs-card-title">${edopsModal ? edopsIconHTML('rs-icon') : '<i class="fa-solid fa-water rs-icon" aria-hidden="true"></i>'}${esc(title)}
-            <span class="enr-badge">EDOPS</span></${tag}>
-        <p class="small mb-2">${esc(invitation)}</p>
-        <button type="button" class="btn btn-sm btn-outline-secondary enr-env-show" aria-haspopup="dialog">${edopsModal ? edopsIconHTML('me-1') : ''}Show environment</button>
-        <span class="enr-env-status small text-muted ms-2" role="status"></span></div>`;
-    const card = containerEl.firstElementChild;
-    const button = card.querySelector('.enr-env-show');
-    const status = card.querySelector('.enr-env-status');
+    let card = null;
+    let button = null;
+    let status = null;
+    if (!headless) {
+        const combined = !!extraActionsHTML;
+        containerEl.innerHTML = `<div class="rs-card rs-icon-environment enr-env-card">
+            <${tag} class="rs-card-title">${combined || !edopsModal ? '<i class="fa-solid fa-water rs-icon" aria-hidden="true"></i>' : edopsIconHTML('rs-icon')}${esc(title)}
+                ${combined ? '' : '<span class="enr-badge">EDOPS</span>'}</${tag}>
+            <p class="small mb-2">${esc(invitation)}</p>
+            <div class="wd-btn-row"><button type="button" class="btn btn-sm btn-outline-secondary enr-env-show" aria-haspopup="dialog"
+                title="${esc(EDOPS_DISCLOSURE)}">${edopsModal ? edopsIconHTML('me-1') : ''}${combined ? 'Environment' : 'Show environment'}</button>${extraActionsHTML}
+            <span class="enr-env-status small text-muted ms-2" role="status"></span></div></div>`;
+        card = containerEl.firstElementChild;
+        button = card.querySelector('.enr-env-show');
+        status = card.querySelector('.enr-env-status');
+    }
     state.environment = 'idle';
 
     let cached = null;      // the endpoint's JSON once one answer has arrived (or {public: false})
@@ -476,6 +497,7 @@ export function mountEnvironmentCard(containerEl, {
             <div class="modal-header"><h2 class="modal-title h5" id="enr_env_modal_${n}_h">${edopsModal ? edopsIconHTML('edops-icon-lg me-2') : ''}${esc(title)}
                 <span class="enr-badge">EDOPS</span></h2>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+            <p class="enr-disclosure small text-muted px-3 pt-2 mb-0">${esc(EDOPS_DISCLOSURE)}</p>
             <div class="modal-body enr-body"></div>
             <div class="modal-footer"><button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Close</button></div>
             </div></div>`;
@@ -493,7 +515,7 @@ export function mountEnvironmentCard(containerEl, {
             // No Bootstrap JS: show the modal's body inline after the card instead.
             modalEl.classList.remove('fade', 'modal');
             modalEl.classList.add('enr-env-inline');
-            card.insertAdjacentElement('afterend', modalEl);
+            (card || containerEl).insertAdjacentElement('afterend', modalEl);
         }
     }
 
@@ -518,20 +540,20 @@ export function mountEnvironmentCard(containerEl, {
         body.innerHTML = spinner('Asking EDOPS for the environmental signature…');
         state.environment = 'loading';
         state.environmentFetches = (state.environmentFetches || 0) + 1;
-        button.disabled = true;
-        status.textContent = 'Asking EDOPS…';
+        if (button) button.disabled = true;
+        if (status) status.textContent = 'Asking EDOPS…';
         const res = await fetchEnvironment();
-        button.disabled = false;
+        if (button) button.disabled = false;
         if (!res || !res.ok || !res.data) {
             body.innerHTML = errorHTML('The environmental signature', res || {});
             body.querySelector('.enr-retry').addEventListener('click', start);
-            status.textContent = 'Not loaded: try again.';
+            if (status) status.textContent = 'Not loaded: try again.';
             state.environment = 'error';
             return;
         }
         cached = res.data;
         paint(cached);
-        status.textContent = res.data.public === false ? '' : 'Loaded.';
+        if (status) status.textContent = res.data.public === false ? '' : 'Loaded.';
         if (res.data.public !== false) state.environmentStatus = res.data.status;
         state.environment = res.data.public === false ? 'not_public' : 'ready';
     }
@@ -547,7 +569,7 @@ export function mountEnvironmentCard(containerEl, {
         return start();
     }
 
-    button.addEventListener('click', open);
+    if (button) button.addEventListener('click', open);
     return { open, element: card };
 }
 

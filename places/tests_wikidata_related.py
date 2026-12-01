@@ -51,6 +51,33 @@ class Fake:
 
 
 class PureTests(SimpleTestCase):
+    def test_parse_langs_is_ordered_validated_and_always_ends_in_english(self):
+        P = wdr.parse_langs
+        self.assertEqual(P(None), ["en"])
+        self.assertEqual(P("fr,de-CH,en"), ["fr", "de", "en"])
+        self.assertEqual(P("pt-BR, es ,fr,it,de,ru"), ["pt", "es", "fr", "it", "en"])   # cap 5, English kept
+        self.assertEqual(P("local,xx1,../etc,x"), ["en"])                              # nothing unsafe survives
+        self.assertEqual(P("EN"), ["en"])
+        self.assertEqual(P(["zh-Hans", "en"]), ["zh", "en"])
+        self.assertEqual(P("en,fr"), ["en", "fr"])                                      # the caller's order is kept
+
+    def test_detail_query_uses_the_listed_wikipedias_and_label_languages(self):
+        d = wdr.build_detail_query("people", ["Q1"], ["fr", "en"])
+        self.assertIn("isPartOf <https://fr.wikipedia.org/> } UNION { ?wp schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/>", d)
+        self.assertIn('wikibase:language "fr,en,mul"', d)
+        self.assertNotIn("de.wikipedia.org", d)
+
+    def test_article_is_taken_in_the_earliest_listed_language_and_never_outside_the_list(self):
+        ranked = [{"qid": "Q1", "sitelinks": 9}]
+        rows = [b("Q1", "Platon", wp="https://en.wikipedia.org/wiki/Plato"),
+                b("Q1", "Platon", wp="https://fr.wikipedia.org/wiki/Platon"),
+                b("Q1", "Platon", wp="https://ru.wikipedia.org/wiki/x")]
+        items, _ = wdr.decorate(ranked, rows, ["fr", "en"])
+        self.assertEqual(items[0]["wikipedia_url"], "https://fr.wikipedia.org/wiki/Platon")
+        items, _ = wdr.decorate(ranked, rows[:1], ["fr"])
+        self.assertIsNone(items[0]["wikipedia_url"])                                    # en not asked for
+
+
     def test_circle_covers_every_point_plus_a_buffer(self):
         # A cluster spread over ~10 km: the circle must reach the farthest point and then some.
         pts = [(-0.20, 51.50), (-0.10, 51.50), (-0.15, 51.55)]
@@ -127,7 +154,8 @@ class FetchTests(SimpleTestCase):
     CIRCLE = wdr.circle_for([(-0.1278, 51.5074)])
 
     def run_fetch(self, fake, kind="people", circle=CIRCLE):
-        with patch.object(wdr, "_requests_transport", side_effect=fake):
+        with patch.object(wdr, "_requests_transport", side_effect=fake), \
+                patch.object(wdr, "_wp_transport", return_value=(200, json.dumps({"query": {"pages": []}}))):
             return wdr.fetch_related(kind, circle)
 
     def test_ok_is_shaped_and_cached(self):
@@ -145,6 +173,41 @@ class FetchTests(SimpleTestCase):
         self.run_fetch(f)
         self.run_fetch(f, circle=wdr.circle_for([(23.7275, 37.9838)]))
         self.assertEqual(len(f.queries), 4)
+
+    def test_changing_language_reuses_the_ranking_and_asks_only_stage_two(self):
+        f = Fake(RANK_ROWS, detail=DETAIL_ROWS)
+        with patch.object(wdr, "_requests_transport", side_effect=f), patch.object(wdr, "_wp_transport", side_effect=RuntimeError):
+            wdr.fetch_related("people", self.CIRCLE, ["en"])
+            n = len(f.queries)
+            wdr.fetch_related("people", self.CIRCLE, ["fr", "en"])
+        self.assertEqual(len(f.queries) - n, 1)                 # stage 2 only: stage 1 came from the cache
+
+    def test_extracts_are_attached_by_title_through_redirects_and_never_cached_when_degraded(self):
+        detail = [b("Q692", "William Shakespeare", wp="https://en.wikipedia.org/wiki/William_Shakespeare")]
+        f = Fake(RANK_ROWS[:1], detail=detail)
+        calls = []
+
+        def wp(lang, params, timeout):
+            calls.append((lang, params["titles"]))
+            return 200, json.dumps({"query": {"normalized": [{"from": "william Shakespeare", "to": "William Shakespeare"}],
+                                              "redirects": [{"from": "William Shakespeare", "to": "Shakespeare"}],
+                                              "pages": [{"title": "Shakespeare", "extract": "English playwright and poet."}]}})
+        with patch.object(wdr, "_requests_transport", side_effect=f), patch.object(wdr, "_wp_transport", side_effect=wp):
+            r = wdr.fetch_related("people", self.CIRCLE, ["en"])
+        self.assertEqual(calls, [("en", "William Shakespeare")])
+        self.assertEqual((r["items"][0]["extract"], r["items"][0]["extract_lang"]), ("English playwright and poet.", "en"))
+        self.assertFalse(wdr.fetch_related("people", self.CIRCLE, ["en"])["cached"] is False)  # complete answer: cached
+        caches["default"].clear()
+
+        def down(lang, params, timeout):
+            return 503, ""
+        f2 = Fake(RANK_ROWS[:1], detail=detail)
+        with patch.object(wdr, "_requests_transport", side_effect=f2), patch.object(wdr, "_wp_transport", side_effect=down):
+            r = wdr.fetch_related("people", self.CIRCLE, ["en"])
+            again = wdr.fetch_related("people", self.CIRCLE, ["en"])
+        self.assertEqual(r["status"], "ok")
+        self.assertNotIn("extract", r["items"][0])              # shown without, not an error
+        self.assertFalse(again["cached"])                        # and not kept: the next ask tries again
 
     def test_no_location_means_no_call(self):
         f = Fake(RANK_ROWS)

@@ -383,7 +383,8 @@ def atlas_record_wikidata(request, pk, kind):
     group = record_group(place, user=request.user)
     if not group["public"]:
         return JsonResponse({"public": False, "place_id": place.pk})
-    out = wdr.fetch_related(kind, wdr.circle_for_members(offsite_members(group["members"])))
+    out = wdr.fetch_related(kind, wdr.circle_for_members(offsite_members(group["members"])),
+                            wdr.parse_langs(request.GET.get("langs")))
     out.update({"public": True, "place_id": place.pk})
     return JsonResponse(out)
 
@@ -398,4 +399,9 @@ def atlas_locus_wikidata(request, kind):
     members, err = _posted_members(request)
     if err:
         return err
-    return JsonResponse(wdr.fetch_related(kind, wdr.circle_for_members(offsite_members(members))))
+    try:
+        langs = json.loads(request.body or b"{}").get("langs")
+    except (TypeError, ValueError, AttributeError):
+        langs = None
+    return JsonResponse(wdr.fetch_related(kind, wdr.circle_for_members(offsite_members(members)),
+                                          wdr.parse_langs(langs)))

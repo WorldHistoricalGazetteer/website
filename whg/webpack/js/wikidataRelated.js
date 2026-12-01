@@ -9,12 +9,18 @@
 //
 // wikidataButtonsHTML(cls)                       the three buttons' markup
 // bindWikidataButtons(scopeEl, fetchKind)        wire the buttons inside scopeEl;
-//     fetchKind(kind) -> Promise<{ok, status, data, timeout?}> (enrichment.js fetchers)
+//     fetchKind(kind, langs) -> Promise<{ok, status, data, timeout?}> (enrichment.js fetchers)
 //     -> {setAvailable(bool, why)}  for pages that know up front there is no Wikidata record.
+//
+// Language: the request carries an ordered list (preferredLanguages): the user's preference
+// (?lang=, else the Profile's, seeded into localStorage by the base template), then the browser's
+// languages. The server adds English last. Labels, each item's Wikipedia article and its one-
+// paragraph extract come in the first of them that has one.
 //
 // Readiness for tests: window.__whgWikidata = {kind: 'idle'|'loading'|'ready'|'error', fetches}.
 
 import '../css/wikidataRelated.css';
+import { getPreferredLanguage } from './languages.js';
 
 const KINDS = {
     people: { label: 'People', icon: 'fa-user-group', title: 'People born or died here, from Wikidata',
@@ -31,6 +37,23 @@ let modalSeq = 0;
 function esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, (c) => (
         { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/** Ordered, de-duplicated primary language codes: preference first, then the browser's. */
+export function preferredLanguages() {
+    const out = [];
+    const add = (c) => {
+        const code = String(c || '').toLowerCase().split('-')[0].split('_')[0];
+        if (/^[a-z]{2,3}$/.test(code) && !out.includes(code)) out.push(code);
+    };
+    try { const p = getPreferredLanguage(); if (p && p !== 'local') add(p); } catch (e) { /* */ }
+    try { (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]).forEach(add); } catch (e) { /* */ }
+    return out.slice(0, 5);
+}
+
+function wpLang(u) {
+    const m = /^https:\/\/([a-z]{2,3})\.wikipedia\.org\//.exec(u || '');
+    return m ? m[1] : null;
 }
 
 function safeUrl(u) {
@@ -72,13 +95,17 @@ function itemHTML(kind, it) {
     const wd = safeUrl(it.wikidata_url);
     const main = wp || wd;
     const d = dates(kind, it);
+    const lg = wpLang(wp);
+    const extract = it.extract
+        ? `<div class="wd-extract">${esc(it.extract)}${/[.!?…。]$/.test(it.extract) ? '' : '…'}</div>` : '';
     return `<li class="wd-item"><div class="wd-item-head">`
         + `<a href="${esc(main)}" target="_blank" rel="noopener noreferrer" class="wd-label">${esc(it.label)}</a>`
         + (d ? `<span class="wd-dates">${esc(d)}</span>` : '') + roleChips(it)
         + `</div>`
         + (it.description ? `<div class="wd-desc">${esc(it.description)}</div>` : '')
+        + extract
         + `<div class="wd-links small">`
-        + (wp ? `<a href="${esc(wp)}" target="_blank" rel="noopener noreferrer">Wikipedia</a> · ` : '')
+        + (wp ? `<a href="${esc(wp)}" target="_blank" rel="noopener noreferrer" lang="${esc(lg)}">Wikipedia${lg && lg !== 'en' ? ` (${esc(lg)})` : ''}</a> · ` : '')
         + `<a href="${esc(wd)}" target="_blank" rel="noopener noreferrer">Wikidata ${esc(it.qid)}</a></div></li>`;
 }
 
@@ -130,7 +157,9 @@ function render(body, kind, data) {
         h += `<p class="small text-muted mt-2 mb-0">${data.unlabelled_omitted} item${data.unlabelled_omitted === 1 ? '' : 's'} with no label in any language ${data.unlabelled_omitted === 1 ? 'was' : 'were'} left out.</p>`;
     }
     if (c) {
+        const hasExtract = (data.items || []).some((i) => i.extract);
         h += `<p class="wd-foot small text-muted mt-3 mb-0">${esc(area)} From Wikidata (CC0). `
+            + (hasExtract ? 'Summaries are from Wikipedia (CC BY-SA 4.0), in the first of your languages that has an article; follow the link for the full text and its authors. ' : '')
             + 'Wikidata is edited by volunteers and is incomplete and uneven: rank is the number of Wikimedia language links, '
             + 'which reflects how widely an item is documented, not how important it is.'
             + ((data.query_url || '').startsWith('https://query.wikidata.org/#')
@@ -177,7 +206,7 @@ export function bindWikidataButtons(scopeEl, fetchKind) {
             + '<span>Asking Wikidata… large places can take up to a minute.</span></div>';
         state[kind] = 'loading';
         state.fetches = (state.fetches || 0) + 1;
-        const res = await fetchKind(kind);
+        const res = await fetchKind(kind, preferredLanguages());
         if (current !== kind) { delete inflight[kind]; if (res && res.ok && res.data) cache[kind] = res.data; return; }
         delete inflight[kind];
         if (!res || !res.ok || !res.data) {

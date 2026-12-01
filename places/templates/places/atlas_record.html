@@ -339,21 +339,9 @@
       {% endif %}
     </div>
 
-    {% if user.can_access_beta %}
-      {% comment %}Beta only (not public even with the v4 switch on): People / Archaeology / Events
-        from Wikidata for this group. Wired by atlasRecord.js; nothing is fetched until a button is clicked.{% endcomment %}
-      <div id="record_wikidata" class="rs-card rs-icon-links atlas-record-env"
-           data-endpoint="{% url 'atlas-record-wikidata' place.pk 'people' %}">
-        <h2 class="rs-card-title"><i class="fa-brands fa-wikipedia-w rs-icon" aria-hidden="true"></i>From Wikidata <span class="enr-badge">beta</span></h2>
-        <p class="small mb-2">People, archaeological sites and events Wikidata records in the area around this group's records.
-          Nothing is looked up until you ask, and then only a rounded location and a radius are sent.</p>
-        <div class="wd-btn-row" data-wd-buttons></div>
-      </div>
-    {% endif %}
-
     {% if user.can_access_beta or enrichment_public %}
       <div id="record_environment" class="atlas-record-env"
-           data-endpoint="{% url 'atlas-record-environment' place.pk %}"{% if not user.can_access_beta %} data-enrichment="public"{% endif %}></div>
+           data-endpoint="{% url 'atlas-record-environment' place.pk %}"{% if user.can_access_beta %} data-wikidata-endpoint="{% url 'atlas-record-wikidata' place.pk 'people' %}"{% else %} data-enrichment="public"{% endif %}></div>
     {% endif %}
   </div>{# .rs-side #}
   </div>{# .rs-layout #}

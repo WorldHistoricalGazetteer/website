@@ -197,7 +197,8 @@ function renderResult(recipe, data, out) {
     // is rendered only where the server rendered that card's slot (beta viewers),
     // and stays hidden until the card is mounted (describeCluster).
     const envButton = document.getElementById('locus_environment_slot')
-        ? '<div class="wd-btn-row"><button type="button" class="btn btn-link btn-sm locus-env-open" aria-haspopup="dialog" hidden>'
+        ? '<div class="wd-btn-row"><button type="button" class="btn btn-link btn-sm locus-env-open" aria-haspopup="dialog" hidden '
+            + 'title="From EDOPS, a research service outside WHG: river basin, climate and land use for this cluster">'
             + `${edopsIconHTML('me-1')}Environment</button>${wikidataButtonsHTML()}</div>`
         : '';
     let h = `<div class="rs-card locus-cluster">`
@@ -270,9 +271,11 @@ function describeCluster(members) {
         loadGlossCards(about.querySelector('.locus-about-body'), f.gloss, { kind: 'locus', cap: f.cap, onData: showWikipedia });
     }
     if (envSlot) {
-        const env = mountEnvironmentCard(envSlot, { fetchEnvironment: f.environment, cap: f.cap, headingTag: 'h2', edopsModal: true });
+        // No side card: the cluster card's Environment button is the one control (its tooltip
+        // and the modal itself say EDOPS is outside WHG).
+        const env = mountEnvironmentCard(envSlot, { fetchEnvironment: f.environment, cap: f.cap, headingTag: 'h2',
+            edopsModal: true, headless: true });
         if (!env) return;
-        envSlot.hidden = false;
         document.querySelectorAll('#locus_result .locus-env-open').forEach((b) => {
             b.hidden = false;
             b.addEventListener('click', () => env.open());

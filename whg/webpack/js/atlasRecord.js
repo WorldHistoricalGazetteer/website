@@ -726,16 +726,7 @@ function load(root) {
 function initEnrichment() {
     const gloss = document.getElementById('record_gloss');
     const env = document.getElementById('record_environment');
-    // Beta: Wikidata People / Archaeology / Events. The endpoint attribute names the 'people'
-    // URL; the base is that with the kind cut off.
     let wd = null;
-    const wdCard = document.getElementById('record_wikidata');
-    if (wdCard && wdCard.dataset.endpoint) {
-        const row = wdCard.querySelector('[data-wd-buttons]');
-        row.innerHTML = wikidataButtonsHTML('btn-outline-secondary');
-        row.querySelectorAll('.wd-open').forEach((b) => b.classList.replace('btn-link', 'btn-outline-secondary'));
-        wd = bindWikidataButtons(row, recordKindFetcher(wdCard.dataset.endpoint.replace(/people\/$/, '')));
-    }
     if (gloss && gloss.dataset.endpoint) {
         loadGlossCards(gloss.querySelector('.enr-body'), recordFetcher(gloss.dataset.endpoint), {
             kind: 'concordance',
@@ -755,13 +746,26 @@ function initEnrichment() {
         });
     }
     if (env && env.dataset.endpoint) {
-        mountEnvironmentCard(env, { fetchEnvironment: recordFetcher(env.dataset.endpoint), title: 'Environment',
+        // Beta: ONE row, Environment (EDOPS) beside People / Archaeology / Events (Wikidata);
+        // the page marks it with data-wikidata-endpoint. Everyone else: the Environment card alone.
+        const wdBase = env.dataset.wikidataEndpoint || '';
+        mountEnvironmentCard(env, wdBase ? {
+            fetchEnvironment: recordFetcher(env.dataset.endpoint), title: 'Look further', headingTag: 'h2',
+            invitation: 'River basin and climate from EDOPS, and people, archaeology and events from Wikidata. '
+                + 'Nothing is looked up until you ask.',
+            edopsModal: true, extraActionsHTML: wikidataButtonsHTML('btn-outline-secondary'),
+        } : {
+            fetchEnvironment: recordFetcher(env.dataset.endpoint), title: 'Environment',
             invitation: 'River basin, climate and land-use figures for where this group of records lies, from EDOPS, '
                 + 'a research service outside WHG. Nothing is looked up or sent until you ask.',
             headingTag: 'h2',
             // Beta and public alike (SG 2026-11-19). The modal itself only appears when the
             // signature carries `whgmodal`, which the environment endpoint always adds.
             edopsModal: true });
+        if (wdBase) {
+            env.querySelectorAll('.wd-open').forEach((x) => x.classList.replace('btn-link', 'btn-outline-secondary'));
+            wd = bindWikidataButtons(env, recordKindFetcher(wdBase.replace(/people\/$/, '')));
+        }
     }
 }
 
