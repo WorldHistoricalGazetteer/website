@@ -465,3 +465,89 @@ def fetch_related(kind: str, c: "Circle | None", langs=None) -> dict:
     if extracts_ok:
         _cache_set(cache_key(kind, c, langs), body)             # a degraded answer is shown, not kept
     return {**base, **body, "cached": False}
+
+
+# ── Nearby Wikipedia articles (the Elsewhere panel) ──────────────────────────────────────
+# Wikipedia's own coordinate search (MediaWiki GeoData) around the same circle: articles
+# about things that are not people, sites or events, or that Wikidata does not type that way.
+# One request: ``generator=geosearch`` with intro extracts, so it costs one call. GeoData
+# allows at most 10 km and, with extracts, 20 articles. The first listed language is asked;
+# if it yields fewer than ``NEARBY_ENOUGH`` and is not English, English is asked as well.
+NEARBY = "nearby"
+NEARBY_MAX_RADIUS_KM = 10.0
+NEARBY_LIMIT = 20
+NEARBY_ENOUGH = 8
+
+
+def nearby_params(c: Circle) -> dict:
+    return {"action": "query", "generator": "geosearch", "ggscoord": f"{c.lat:.3f}|{c.lon:.3f}",
+            "ggsradius": int(min(c.radius_km, NEARBY_MAX_RADIUS_KM) * 1000), "ggslimit": NEARBY_LIMIT,
+            "prop": "extracts|coordinates", "exintro": 1, "explaintext": 1, "exchars": EXTRACT_CHARS,
+            "exlimit": NEARBY_LIMIT, "colimit": NEARBY_LIMIT, "format": "json", "formatversion": 2}
+
+
+def _nearby_items(lang: str, pages: list, c: Circle) -> list:
+    out = []
+    for p in pages:
+        if not isinstance(p, dict) or not p.get("title"):
+            continue
+        co = (p.get("coordinates") or [{}])[0]
+        dist = None
+        if isinstance(co.get("lat"), (int, float)) and isinstance(co.get("lon"), (int, float)):
+            dist = round(_haversine_km(c.lon, c.lat, co["lon"], co["lat"]), 1)
+        title = str(p["title"])[:200]
+        out.append({"title": title, "lang": lang, "dist_km": dist,
+                    "url": f"https://{lang}.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe="_(),:'"),
+                    "extract": (p.get("extract") or "").strip()[:EXTRACT_CHARS + 40]})
+    out.sort(key=lambda i: (i["dist_km"] is None, i["dist_km"] or 0))
+    return out
+
+
+def fetch_nearby(c: "Circle | None", langs=None) -> dict:
+    """Payload for the Elsewhere panel's nearby-articles block. Never raises."""
+    import json
+    import time
+    langs = parse_langs(langs)
+    base = {"kind": NEARBY, "source": "Wikipedia (CC BY-SA 4.0)", "circle": c.as_dict() if c else None, "langs": langs}
+    if c is None:
+        return {**base, "status": STATUS_NO_LOCATION, "items": []}
+    base["radius_km"] = min(c.radius_km, NEARBY_MAX_RADIUS_KM)
+    base["radius_cut"] = c.radius_km > NEARBY_MAX_RADIUS_KM
+    key = cache_key(NEARBY, c, langs)
+    hit = _cache_get(key)
+    if hit is not None:
+        return {**base, **hit, "cached": True}
+    deadline = time.monotonic() + 20
+    items, asked, failed = [], [], None
+    for lg in ([langs[0]] + (["en"] if langs[0] != "en" else [])):
+        if lg != langs[0] and len(items) >= NEARBY_ENOUGH:
+            break
+        left = min(EXTRACT_TIMEOUT + 4, deadline - time.monotonic())
+        if left < 2:
+            failed = failed or (STATUS_TIMEOUT, "out of time")
+            break
+        try:
+            code, text = _wp_transport(lg, nearby_params(c), left)
+            if code == 429:
+                failed = (STATUS_BUSY, "Wikipedia asked us to slow down")
+                continue
+            if code != 200:
+                failed = (STATUS_UNAVAILABLE, f"HTTP {code}")
+                continue
+            data = json.loads(text)
+            pages = (data.get("query") or {}).get("pages") or []
+        except Exception as e:  # noqa: BLE001
+            failed = (STATUS_TIMEOUT, "no answer") if "Timeout" in type(e).__name__ else (STATUS_UNAVAILABLE, type(e).__name__)
+            continue
+        asked.append(lg)
+        seen = {i["title"].lower() for i in items}
+        items += [i for i in _nearby_items(lg, pages, c) if i["title"].lower() not in seen]
+    if not asked:                        # nothing could be asked: say why, do not call it "none found"
+        st, detail = failed or (STATUS_UNAVAILABLE, "")
+        logger.warning("wikipedia nearby %s: %s %s", c.as_dict(), st, detail)
+        return {**base, "status": st, "items": [], "detail": detail}
+    items.sort(key=lambda i: (i["dist_km"] is None, i["dist_km"] or 0))
+    body = {"status": STATUS_OK, "items": items[:NEARBY_LIMIT], "asked": asked}
+    if failed is None:
+        _cache_set(key, body)            # a partly failed answer is shown, not kept
+    return {**base, **body, "cached": False}

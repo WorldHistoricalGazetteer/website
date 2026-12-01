@@ -47,7 +47,7 @@
 
 // enrichment.js first: it brings the shared shell css, which this page's css refines.
 import { loadGlossCards, mountEnvironmentCard, recordFetcher, recordKindFetcher, renderWikipediaLinks } from './enrichment.js';
-import { wikidataButtonsHTML, bindWikidataButtons } from './wikidataRelated.js';
+import { wikidataButtonsHTML, bindWikidataButtons, mountNearby } from './wikidataRelated.js';
 import '../css/atlasRecord.css';
 import { attestationProvenanceHtml, isLinkEnabled, isLinkableId, linkButtonHtml, setLinkDoneHandler } from './attest.js';
 
@@ -739,6 +739,12 @@ function initEnrichment() {
                 // visibility (views_enrichment.atlas_record_gloss). Only where known.
                 const card = document.getElementById('record_elsewhere');
                 const slot = document.getElementById('record_wikipedia');
+                // Beta: "Nearby on Wikipedia" in the same card, once the group is known to have a location.
+                const nearby = document.getElementById('record_nearby');
+                if (nearby && card && Array.isArray(json.members) && json.members.some((m) => m.located)) {
+                    mountNearby(nearby, recordKindFetcher(nearby.dataset.endpoint.replace(/nearby\/$/, '')).bind(null, 'nearby'));
+                    card.hidden = false;
+                }
                 if (!card || !slot) return;
                 renderWikipediaLinks(slot, json.wikipedia, { total: json.wikipedia_total, headingTag: 'h3' });
                 if (slot.childElementCount) card.hidden = false;

@@ -79,6 +79,33 @@ class WikidataBrowserTests(base.EnrichmentBrowserTests):
         self.assertEqual([u for u in self.external if "wikidata" in u], [])     # the page never calls Wikidata itself
         self.assertEqual(self.errors, [])
 
+    def test_nearby_articles_live_in_the_elsewhere_card_and_wait_for_a_click(self):
+        t = Fake(RANK_ROWS, detail=DETAIL_ROWS)
+        asked = []
+
+        def wp(lang, params, timeout):
+            asked.append((lang, params.get("generator")))
+            if params.get("generator") == "geosearch":
+                return 200, json.dumps({"query": {"pages": [
+                    {"title": "Tower of London", "extract": "A historic castle.", "coordinates": [{"lat": 51.508, "lon": -0.076}]}]}})
+            return wp_fake(lang, params, timeout)
+        page = self.new_page()
+        with patch.object(wdr, "_requests_transport", side_effect=t), patch.object(wdr, "_wp_transport", side_effect=wp), \
+                patch("api.crc_client.crc_fetch_places", side_effect=base.fake_fetch):
+            page.goto(f"{self.live_server_url}/atlas/place/{self.A.pk}/")
+            self.assertTrue(self.wait_for(page, "!!document.querySelector('#record_elsewhere:not([hidden]) .wd-nearby-show')", 30000))
+            self.assertEqual([a for a in asked if a[1] == "geosearch"], [])           # nothing asked before the click
+            page.click("#record_elsewhere .wd-nearby-show")
+            self.assertTrue(self.wait_for(page, "window.__whgWikidata && window.__whgWikidata.nearby === 'ready'", 30000))
+            d = page.evaluate("""() => { const a = document.querySelector('#record_nearby .wd-nearby-list a.wd-label');
+                return {t: a && a.innerText, href: a && a.href, blank: a && a.target,
+                        text: document.querySelector('#record_nearby').innerText}; }""")
+        self.assertEqual((d["t"], d["blank"]), ("Tower of London", "_blank"))
+        self.assertEqual(d["href"], "https://en.wikipedia.org/wiki/Tower_of_London")
+        self.assertIn("CC BY-SA 4.0", d["text"]); self.assertIn("A historic castle.", d["text"])
+        self.assertEqual(len([a for a in asked if a[1] == "geosearch"]), 1)
+        self.assertEqual(self.errors, [])
+
     def test_language_preference_then_browser_languages_then_english(self):
         t = Fake(RANK_ROWS, detail=DETAIL_ROWS)
         page = self.new_page()
@@ -152,7 +179,7 @@ class WikidataBrowserTests(base.EnrichmentBrowserTests):
 
 
 # Inherit the fixtures, not the base class's own tests (they would run a second time here).
-_OURS = {"test_people_modal_on_the_record_page", "test_locus_page_buttons_ask_about_the_wikidata_member_only", "test_language_preference_then_browser_languages_then_english", "test_buttons_follow_whether_the_group_has_a_location",
+_OURS = {"test_people_modal_on_the_record_page", "test_locus_page_buttons_ask_about_the_wikidata_member_only", "test_language_preference_then_browser_languages_then_english", "test_nearby_articles_live_in_the_elsewhere_card_and_wait_for_a_click", "test_buttons_follow_whether_the_group_has_a_location",
          "test_harness_can_fail"}
 for _name in [n for n in dir(base.EnrichmentBrowserTests) if n.startswith("test_") and n not in _OURS]:
     setattr(WikidataBrowserTests, _name, None)

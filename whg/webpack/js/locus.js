@@ -39,7 +39,7 @@ import { resolveRecipe, canonicalMemberId } from './locus_resolve.js';
 import '../css/locus.css';
 import { loadGlossCards, locusFetchers, mountEnvironmentCard, renderWikipediaLinks } from './enrichment.js';
 import { edopsIconHTML } from './edopsIcon.js';
-import { wikidataButtonsHTML, bindWikidataButtons } from './wikidataRelated.js';
+import { wikidataButtonsHTML, bindWikidataButtons, mountNearby } from './wikidataRelated.js';
 import { linkButtonHtml } from './attest.js';
 
 const RESOLVE_TIMEOUT_MS = 35000;
@@ -258,7 +258,7 @@ function showWikipedia(data) {
     const box = card.querySelector('.locus-wikipedia');
     renderWikipediaLinks(box, data && data.wikipedia, { total: data && data.wikipedia_total, headingTag: 'h3' });
     // Only where known: no links (the gateway search response drops them today), no card.
-    card.hidden = !box.innerHTML.trim();
+    card.hidden = !box.innerHTML.trim() && !card.querySelector('.locus-nearby').childElementCount;
 }
 
 function describeCluster(members) {
@@ -280,6 +280,13 @@ function describeCluster(members) {
             b.hidden = false;
             b.addEventListener('click', () => env.open());
         });
+        // Beta: "Nearby on Wikipedia", inside the Elsewhere card (shown once the cluster has a location).
+        const located = members.some((m) => Array.isArray(m.repr_point) && m.repr_point.length === 2);
+        const nearbySlot = document.querySelector('#locus_elsewhere .locus-nearby');
+        if (nearbySlot && located) {
+            mountNearby(nearbySlot, (langs) => f.wikidata('nearby', langs));
+            document.getElementById('locus_elsewhere').hidden = false;
+        }
         // Beta: People / Archaeology / Events from Wikidata, beside Environment.
         const wd = bindWikidataButtons(document.getElementById('locus_result'), f.wikidata);
         if (wd && !members.some((m) => Array.isArray(m.repr_point) && m.repr_point.length === 2)) {

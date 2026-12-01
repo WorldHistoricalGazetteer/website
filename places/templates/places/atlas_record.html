@@ -326,6 +326,7 @@
     <div id="record_elsewhere" class="rs-card rs-icon-links"{% if not outward_links %} hidden{% endif %}>
       <h2 class="rs-card-title"><i class="fa-solid fa-arrow-up-right-from-square rs-icon" aria-hidden="true"></i>Elsewhere</h2>
       <div id="record_wikipedia"></div>
+      {% if user.can_access_beta %}<div id="record_nearby" data-endpoint="{% url 'atlas-record-wikidata' place.pk 'nearby' %}"></div>{% endif %}
       {% if outward_links %}
         <div id="record_outward_links">
           <h3 class="rs-card-subtitle"><i class="fa-solid fa-link rs-icon" aria-hidden="true"></i>Cited by this record</h3>

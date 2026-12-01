@@ -263,3 +263,89 @@ export function bindWikidataButtons(scopeEl, fetchKind) {
     }
     return { open, setAvailable };
 }
+
+// ── Nearby Wikipedia articles (the Elsewhere panel) ───────────────────────────────────────────
+// A "Nearby on Wikipedia" block inside the Elsewhere card: Wikipedia's own coordinate search
+// around the same circle, summaries included. Asked only on click, like the buttons.
+// mountNearby(slotEl, fetchNearby) -> {setAvailable(bool, why)}; fetchNearby(langs) -> Promise<{ok,status,data}>.
+const NEARBY_WORDS = {
+    no_location: 'None of the records here has a location, so there is no area to search. Nothing was looked up.',
+    timeout: 'Wikipedia took too long to answer. That is not the same as "none found". You can try again.',
+    busy: 'Wikipedia asked us to slow down just now. Try again in a minute. This is not "none found".',
+    unavailable: 'Wikipedia could not be reached. This is not "none found". You can try again.',
+};
+
+export function mountNearby(slotEl, fetchNearby) {
+    if (!slotEl || typeof fetchNearby !== 'function') return null;
+    slotEl.innerHTML = '<h3 class="rs-card-subtitle"><i class="fa-brands fa-wikipedia-w rs-icon" aria-hidden="true"></i>Nearby on Wikipedia</h3>'
+        + '<p class="small rs-muted mb-1">Articles Wikipedia places in the same area. Nothing is looked up until you ask, '
+        + 'and then only a rounded location and a radius are sent.</p>'
+        + '<button type="button" class="btn btn-sm btn-outline-secondary wd-nearby-show" aria-expanded="false">Show nearby articles</button>'
+        + '<div class="wd-nearby-body mt-2" aria-live="polite"></div>';
+    const button = slotEl.querySelector('.wd-nearby-show');
+    const body = slotEl.querySelector('.wd-nearby-body');
+    state.nearby = 'idle';
+    let busy = false;
+    let done = false;
+    let available = true;
+
+    function paint(data) {
+        const items = data.items || [];
+        if (data.status !== 'ok') {
+            body.innerHTML = `<p class="wd-status wd-status-warn small mb-1">${esc(NEARBY_WORDS[data.status] || 'The answer could not be read.')}</p>`;
+            state.nearby = 'error';
+            button.textContent = 'Try again';
+            return;
+        }
+        done = true;
+        button.hidden = true;
+        state.nearby = 'ready';
+        if (!items.length) {
+            body.innerHTML = '<p class="small mb-0">Wikipedia lists no articles with a location in this area. '
+                + 'That means none are recorded there, not that there are none.</p>';
+            return;
+        }
+        const cut = data.radius_cut ? ` Wikipedia searches at most ${data.radius_km} km, so the area was cut to that.` : '';
+        body.innerHTML = `<ul class="wd-list wd-nearby-list">${items.map((it) => {
+            const url = safeUrl(it.url);
+            return `<li class="wd-item"><div class="wd-item-head"><a href="${esc(url)}" target="_blank" rel="noopener noreferrer" `
+                + `class="wd-label" lang="${esc(it.lang)}">${esc(it.title)}</a>`
+                + (it.dist_km != null ? `<span class="wd-dates">${esc(it.dist_km)} km</span>` : '')
+                + (it.lang !== 'en' ? `<span class="wd-role">${esc(it.lang)}</span>` : '') + '</div>'
+                + (it.extract ? `<div class="wd-extract">${esc(it.extract)}${/[.!?…。]$/.test(it.extract) ? '' : '…'}</div>` : '')
+                + '</li>';
+        }).join('')}</ul>`
+            + `<p class="small text-muted mt-2 mb-0">Nearest first, within ${esc(data.radius_km)} km of the records.${esc(cut)} `
+            + 'Summaries from Wikipedia (CC BY-SA 4.0); follow a link for the full article and its authors.</p>';
+    }
+
+    async function ask() {
+        if (busy || done || !available) return;
+        busy = true;
+        button.disabled = true;
+        body.innerHTML = '<div class="enr-loading" role="status"><div class="spinner-border spinner-border-sm text-secondary me-2" aria-hidden="true"></div><span>Asking Wikipedia…</span></div>';
+        state.nearby = 'loading';
+        const res = await fetchNearby(preferredLanguages());
+        busy = false;
+        button.disabled = false;
+        if (!res || !res.ok || !res.data) {
+            body.innerHTML = `<p class="wd-status wd-status-warn small mb-1">${esc(res && res.status === 403
+                ? 'This is a beta feature and this account cannot see it.'
+                : res && res.status === 429 ? 'Asked for too often just now; try again in a minute.'
+                    : 'It could not be loaded.')}</p>`;
+            state.nearby = 'error';
+            button.textContent = 'Try again';
+            return;
+        }
+        paint(res.data);
+    }
+
+    button.addEventListener('click', () => { button.setAttribute('aria-expanded', 'true'); ask(); });
+    return {
+        setAvailable(ok, why) {
+            available = !!ok;
+            button.disabled = !available;
+            if (!available) button.title = why || 'No area to search';
+        },
+    };
+}

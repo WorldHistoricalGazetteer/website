@@ -355,8 +355,8 @@ def _wikidata_gate(request, kind):
     from places import wikidata_related as wdr
     if not _beta(request.user):
         return _forbidden()
-    if kind not in wdr.KINDS:
-        return JsonResponse({"error": "unknown kind", "kinds": list(wdr.KINDS)}, status=404)
+    if kind not in wdr.KINDS and kind != wdr.NEARBY:
+        return JsonResponse({"error": "unknown kind", "kinds": list(wdr.KINDS) + [wdr.NEARBY]}, status=404)
     throttle = WikidataRelatedThrottle()
     try:
         allowed = throttle.allow_request(request, None)
@@ -383,8 +383,9 @@ def atlas_record_wikidata(request, pk, kind):
     group = record_group(place, user=request.user)
     if not group["public"]:
         return JsonResponse({"public": False, "place_id": place.pk})
-    out = wdr.fetch_related(kind, wdr.circle_for_members(offsite_members(group["members"])),
-                            wdr.parse_langs(request.GET.get("langs")))
+    circle = wdr.circle_for_members(offsite_members(group["members"]))
+    langs = wdr.parse_langs(request.GET.get("langs"))
+    out = wdr.fetch_nearby(circle, langs) if kind == wdr.NEARBY else wdr.fetch_related(kind, circle, langs)
     out.update({"public": True, "place_id": place.pk})
     return JsonResponse(out)
 
@@ -403,5 +404,7 @@ def atlas_locus_wikidata(request, kind):
         langs = json.loads(request.body or b"{}").get("langs")
     except (TypeError, ValueError, AttributeError):
         langs = None
-    return JsonResponse(wdr.fetch_related(kind, wdr.circle_for_members(offsite_members(members)),
-                                          wdr.parse_langs(langs)))
+    circle = wdr.circle_for_members(offsite_members(members))
+    if kind == wdr.NEARBY:
+        return JsonResponse(wdr.fetch_nearby(circle, wdr.parse_langs(langs)))
+    return JsonResponse(wdr.fetch_related(kind, circle, wdr.parse_langs(langs)))

@@ -240,9 +240,11 @@ class LocusLayoutBrowserTests(LiveServerTestCase):
                     self.assertEqual((m["env"], m["envFetches"]), ("idle", 0))
                     self.assertEqual(self.env_posts, [], "the environment endpoint was asked on load")
                     self.assertEqual(self.edops.calls, [], "EDOPS was asked on load")
-                    # No Wikipedia links today: no Elsewhere card, no "Wikipedia" heading.
-                    self.assertTrue(m["elsewhereHidden"])
-                    self.assertNotIn("Wikipedia", m["sideText"])
+                    # No Wikipedia LINKS today (no "Wikipedia" links block), but the Elsewhere card is shown
+                    # for a located cluster: it holds "Nearby on Wikipedia", asked only on click.
+                    self.assertFalse(m["elsewhereHidden"])
+                    self.assertIn("Nearby on Wikipedia", m["sideText"])
+                    self.assertNotIn("languages", m["sideText"])             # no "+n more languages" links list
                     # The recipe: not rendered until asked for, then rendered.
                     self.assertFalse(m["modalShown"])
                     # (lower-cased: the modal's h3s are text-transform: uppercase in innerText)

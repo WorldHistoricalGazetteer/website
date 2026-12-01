@@ -256,6 +256,81 @@ class FetchTests(SimpleTestCase):
         self.assertEqual(r["status"], "unavailable")
 
 
+def wp_pages(*titles_dists, base_lat=51.5, base_lon=-0.1278):
+    """A MediaWiki geosearch-generator answer: (title, degrees-north-of-centre) pairs."""
+    return json.dumps({"query": {"pages": [
+        {"title": t, "extract": f"About {t}.", "coordinates": [{"lat": base_lat + d, "lon": base_lon}]}
+        for t, d in titles_dists]}})
+
+
+@override_settings(CACHES=LOCMEM)
+class NearbyTests(SimpleTestCase):
+    CIRCLE = wdr.circle_for([(-0.1278, 51.5)])
+
+    def setUp(self):
+        caches["default"].clear()
+
+    def test_params_cap_the_radius_at_wikipedias_limit_and_say_so(self):
+        wide = wdr.circle_for([(-10.0, 50.0), (-9.5, 50.0)])
+        self.assertGreater(wide.radius_km, wdr.NEARBY_MAX_RADIUS_KM)
+        self.assertEqual(wdr.nearby_params(wide)["ggsradius"], 10000)
+        self.assertEqual(wdr.nearby_params(self.CIRCLE)["ggscoord"], "51.500|-0.128")
+        with patch.object(wdr, "_wp_transport", return_value=(200, wp_pages(("A", 0.01)))):
+            r = wdr.fetch_nearby(wide, ["en"])
+        self.assertEqual((r["radius_km"], r["radius_cut"]), (10.0, True))
+
+    def test_nearest_first_with_distance_and_a_safe_url(self):
+        pages = wp_pages(("Far Place", 0.04), ("Near (Place)", 0.005), ("Tower of London", 0.02))
+        with patch.object(wdr, "_wp_transport", return_value=(200, pages)):
+            r = wdr.fetch_nearby(self.CIRCLE, ["en"])
+        self.assertEqual([i["title"] for i in r["items"]], ["Near (Place)", "Tower of London", "Far Place"])
+        self.assertLess(r["items"][0]["dist_km"], r["items"][1]["dist_km"])
+        self.assertEqual(r["items"][1]["url"], "https://en.wikipedia.org/wiki/Tower_of_London")
+        self.assertEqual(r["items"][0]["url"], "https://en.wikipedia.org/wiki/Near_(Place)")
+
+    def test_a_thin_first_language_is_topped_up_from_english_and_nothing_is_listed_twice(self):
+        calls = []
+
+        def wp(lang, params, timeout):
+            calls.append(lang)
+            return 200, wp_pages(("Londres", 0.01)) if lang == "fr" else wp_pages(("Londres", 0.011), ("Tower Bridge", 0.02))
+        with patch.object(wdr, "_wp_transport", side_effect=wp):
+            r = wdr.fetch_nearby(self.CIRCLE, ["fr", "en"])
+        self.assertEqual(calls, ["fr", "en"])
+        self.assertEqual([(i["title"], i["lang"]) for i in r["items"]], [("Londres", "fr"), ("Tower Bridge", "en")])
+
+    def test_cached_complete_answers_only(self):
+        n = []
+
+        def wp(lang, params, timeout):
+            n.append(lang)
+            return 200, wp_pages(("A", 0.01))
+        with patch.object(wdr, "_wp_transport", side_effect=wp):
+            wdr.fetch_nearby(self.CIRCLE, ["en"])
+            self.assertTrue(wdr.fetch_nearby(self.CIRCLE, ["en"])["cached"])
+        self.assertEqual(len(n), 1)
+
+    def test_failures_are_statuses_not_none_found_and_are_not_cached(self):
+        for code, status in ((429, "busy"), (503, "unavailable")):
+            caches["default"].clear()
+            with patch.object(wdr, "_wp_transport", return_value=(code, "")):
+                r = wdr.fetch_nearby(self.CIRCLE, ["en"])
+            self.assertEqual((r["status"], r["items"]), (status, []))
+        class ReadTimeout(Exception):
+            pass
+        with patch.object(wdr, "_wp_transport", side_effect=ReadTimeout()):
+            self.assertEqual(wdr.fetch_nearby(self.CIRCLE, ["en"])["status"], "timeout")
+        with patch.object(wdr, "_wp_transport", return_value=(200, wp_pages(("A", 0.01)))):
+            self.assertEqual(wdr.fetch_nearby(self.CIRCLE, ["en"])["status"], "ok")     # presence beside the absences
+
+    def test_empty_is_ok_and_no_location_calls_nothing(self):
+        with patch.object(wdr, "_wp_transport", return_value=(200, json.dumps({"query": {"pages": []}}))):
+            r = wdr.fetch_nearby(self.CIRCLE, ["en"])
+        self.assertEqual((r["status"], r["items"]), ("ok", []))
+        with patch.object(wdr, "_wp_transport", side_effect=AssertionError("must not be called")):
+            self.assertEqual(wdr.fetch_nearby(None, ["en"])["status"], "no_location")
+
+
 @override_settings(CACHES=LOCMEM)
 class EndpointTests(TestCase):
     def setUp(self):
@@ -298,6 +373,25 @@ class EndpointTests(TestCase):
         self.assertIn('Point(-0.150 51.525)', f.queries[0])                      # bbox centre, rounded
         for leaked in ("Secret Name", "2643743", "Q84", "London", "-0.20", "No point here"):
             self.assertNotIn(leaked, q)
+
+    def test_nearby_through_the_locus_endpoint_sends_only_a_circle(self):
+        seen = []
+
+        def wp(lang, params, timeout):
+            seen.append((lang, params))
+            return 200, wp_pages(("Tower of London", 0.01))
+        self.client.force_login(self.beta)
+        with patch.object(wdr, "_wp_transport", side_effect=wp):
+            r = self.client.post("/atlas/locus/wikidata/nearby/", json.dumps({"langs": ["fr", "en"], "members": [
+                {"place_id": "gn:1", "title": "Secret Name", "repr_point": [-0.1278, 51.5], "namespace": "gn"}]}),
+                content_type="application/json")
+        self.assertEqual(r.status_code, 200)
+        d = r.json()
+        self.assertEqual((d["kind"], d["status"], d["items"][0]["title"]), ("nearby", "ok", "Tower of London"))
+        self.assertEqual([x[0] for x in seen], ["fr", "en"])
+        self.assertNotIn("Secret Name", json.dumps([x[1] for x in seen]))
+        self.client.logout()
+        self.assertEqual(self.client.post("/atlas/locus/wikidata/nearby/", "{}", content_type="application/json").status_code, 403)
 
     def test_locus_without_a_located_member_calls_nothing(self):
         f = Fake(RANK_ROWS)
