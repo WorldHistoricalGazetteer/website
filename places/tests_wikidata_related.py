@@ -26,11 +26,11 @@ def b(item, label, **kw):
 
 RANK_ROWS = [b("Q692", "", sl="300"), b("Q692", "", sl="300"), b("Q999", "", sl="1"), b("Q55", "", sl="200")]
 DETAIL_ROWS = [
-    b("Q692", "William Shakespeare", itemDescription="English playwright", bornhere="born",
+    b("Q692", "William Shakespeare", itemDescription="English playwright", bpLabel="Stratford-upon-Avon",
       start="1564-04-23T00:00:00Z", end="1616-04-23T00:00:00Z", wp="https://en.wikipedia.org/wiki/William_Shakespeare"),
-    b("Q692", "William Shakespeare", diedhere="died", start="1564-04-23T00:00:00Z"),
+    b("Q692", "William Shakespeare", dpLabel="Stratford-upon-Avon", start="1564-04-23T00:00:00Z"),
     b("Q999", "Q999"),                                              # no label in any language
-    b("Q55", "Socrates", bornhere="born", start="-0469-01-01T00:00:00Z", end="-0399-01-01T00:00:00Z"),
+    b("Q55", "Socrates", bpLabel="Athens", start="-0469-01-01T00:00:00Z", end="-0399-01-01T00:00:00Z"),
 ]
 
 
@@ -51,40 +51,57 @@ class Fake:
 
 
 class PureTests(SimpleTestCase):
-    def test_qids_from_members_takes_only_wd_records_and_validates(self):
-        got = wdr.qids_from_members([
-            {"key": "wd:Q84"}, {"place_id": "wd:q84"}, {"key": "gn:2643743"}, {"key": "whg:5"},
-            {"key": "wd:Q1 } UNION { ?x ?y ?z"}, {"key": "wd:Q0"}, {"key": "wd:Q12"}, "junk", {"key": "wd:Q5"}])
-        self.assertEqual(got, ["Q84", "Q12", "Q5"])
+    def test_circle_covers_every_point_plus_a_buffer(self):
+        # A cluster spread over ~10 km: the circle must reach the farthest point and then some.
+        pts = [(-0.20, 51.50), (-0.10, 51.50), (-0.15, 51.55)]
+        c = wdr.circle_for(pts)
+        far = max(wdr._haversine_km(c.lon, c.lat, x, y) for x, y in pts)
+        self.assertGreater(c.radius_km, far + 1.9)           # buffer is at least 2 km
+        self.assertFalse(c.capped)
+        self.assertEqual(c.points, 3)
 
-    def test_build_query_refuses_anything_but_qids(self):
-        q = wdr.build_query("people", ["Q84", "Q12"])
-        self.assertIn("VALUES ?place { wd:Q84 wd:Q12 }", q)
-        for bad in (["Q84 } SELECT * WHERE {"], ["q84"], [], ["Q1", "x"]):
-            with self.assertRaises(ValueError):
-                wdr.build_query("people", bad)
-        with self.assertRaises(ValueError):
-            wdr.build_query("nope", ["Q1"])
+    def test_single_point_gets_the_minimum_radius_and_a_continent_is_capped(self):
+        one = wdr.circle_for([(-79.9959, 40.4406)])           # Pittsburgh
+        self.assertEqual((one.radius_km, one.capped), (wdr.MIN_RADIUS_KM, False))
+        wide = wdr.circle_for([(-10.0, 50.0), (30.0, 50.0)])  # ~1400 km apart
+        self.assertEqual((wide.radius_km, wide.capped), (wdr.MAX_RADIUS_KM, True))
 
-    def test_each_kind_is_its_own_query(self):
-        qs = {k: wdr.build_query(k, ["Q84"], ["Q839954", "Q123"]) for k in wdr.KINDS}
-        self.assertIn("wdt:P19", qs["people"]); self.assertNotIn("wdt:P19", qs["events"])
-        self.assertIn("wd:Q839954 wd:Q123", qs["archaeology"]); self.assertNotIn("wd:Q839954", qs["people"])
-        self.assertIn("wdt:P276", qs["events"]); self.assertIn("wdt:P585", qs["events"])
-        # stage 1 is minimal: labels, optionals and BIND are what made it time out
-        for q in qs.values():
+    def test_coordinates_are_rounded_and_invalid_points_ignored(self):
+        c = wdr.circle_for([(-1.826212, 51.178912)])
+        self.assertEqual((c.lon, c.lat), (-1.826, 51.179))
+        self.assertIsNone(wdr.circle_for([]))
+        self.assertIsNone(wdr.circle_for([(500, 0), (0, 95)]))
+        self.assertEqual(wdr.points_from_members([{"repr_point": [1, 2]}, {"repr_point": None}, {}, "x",
+                                                   {"repr_point": [999, 2]}]), [(1.0, 2.0)])
+
+    def test_build_query_carries_only_floats_and_a_fixed_shape(self):
+        c = wdr.circle_for([(23.7275, 37.9838)])
+        for kind in wdr.KINDS:
+            q = wdr.build_query(kind, c)
+            self.assertIn('"Point(23.727 37.984)"^^geo:wktLiteral', q)
+            self.assertIn('wikibase:radius "3.0"', q)
             self.assertNotIn("SERVICE wikibase:label", q); self.assertNotIn("OPTIONAL", q); self.assertNotIn("BIND", q)
-        d = wdr.build_detail_query("people", ["Q692", "Q55"], ["Q84"])
-        self.assertIn("VALUES ?item { wd:Q692 wd:Q55 }", d); self.assertIn("VALUES ?bp { wd:Q84 }", d)
+        self.assertIn("wdt:P19", wdr.build_query("people", c)); self.assertNotIn("wdt:P19", wdr.build_query("events", c))
+        arch = wdr.build_query("archaeology", c)
+        self.assertIn("wd:Q839954", arch); self.assertIn("wdt:P2596", arch)
+        self.assertNotIn("VALUES ?cls", arch)               # no class list: it made the radius form time out
+        self.assertIn("wdt:P276", wdr.build_query("events", c)); self.assertIn("wdt:P585", wdr.build_query("events", c))
         with self.assertRaises(ValueError):
-            wdr.build_detail_query("people", ["Q1 } x"], ["Q84"])
+            wdr.build_query("nope", c)
+
+    def test_detail_query_refuses_anything_but_qids(self):
+        d = wdr.build_detail_query("people", ["Q692", "Q55"])
+        self.assertIn("VALUES ?item { wd:Q692 wd:Q55 }", d)
+        for bad in (["Q1 } x"], [], ["q1"]):
+            with self.assertRaises(ValueError):
+                wdr.build_detail_query("people", bad)
 
     def test_rank_and_decorate_merge_roles_drop_unlabelled_and_read_bce(self):
         ranked, row_cap, item_cap = wdr.rank("people", RANK_ROWS)
         self.assertEqual([r["qid"] for r in ranked], ["Q692", "Q999", "Q55"])
         items, unlabelled = wdr.decorate(ranked, DETAIL_ROWS)
         self.assertEqual([i["qid"] for i in items], ["Q692", "Q55"])
-        self.assertEqual(items[0]["roles"], ["born", "died"])
+        self.assertEqual(items[0]["roles"], ["born in Stratford-upon-Avon", "died in Stratford-upon-Avon"])
         self.assertEqual((items[0]["start"], items[0]["end"]), (1564, 1616))
         self.assertEqual((items[1]["start"], items[1]["end"]), (-469, -399))
         self.assertEqual(unlabelled, 1)
@@ -107,9 +124,11 @@ class FetchTests(SimpleTestCase):
     def setUp(self):
         caches["default"].clear()
 
-    def run_fetch(self, fake, kind="people", qids=("Q84",)):
+    CIRCLE = wdr.circle_for([(-0.1278, 51.5074)])
+
+    def run_fetch(self, fake, kind="people", circle=CIRCLE):
         with patch.object(wdr, "_requests_transport", side_effect=fake):
-            return wdr.fetch_related(kind, list(qids))
+            return wdr.fetch_related(kind, circle)
 
     def test_ok_is_shaped_and_cached(self):
         f = Fake(RANK_ROWS, detail=DETAIL_ROWS)
@@ -121,32 +140,23 @@ class FetchTests(SimpleTestCase):
         self.assertEqual((second["status"], second["cached"]), ("ok", True))
         self.assertEqual(len(f.queries), 2)                # the second view asked Wikidata nothing
 
-    def test_archaeology_asks_for_the_class_set_once_a_week(self):
-        class T(Fake):
-            def __call__(self, query, timeout=None):
-                self.queries.append(query)
-                if "P279*" in query:
-                    return 200, json.dumps({"results": {"bindings": [b("Q839954", "x"), b("Q111", "x")]}})
-                return super().__call__(query, timeout)
-        f = T([b("Q5", "", sl="9")], detail=[b("Q5", "Older Parthenon")])
-        r = self.run_fetch(f, kind="archaeology")
-        self.assertEqual([i["label"] for i in r["items"]], ["Older Parthenon"])
-        stage1 = [q for q in f.queries if "VALUES ?cls" in q][0]
-        self.assertIn("wd:Q111", stage1)
-        self.run_fetch(f, kind="archaeology", qids=("Q1524",))
-        self.assertEqual(len([q for q in f.queries if "P279*" in q]), 1)
+    def test_a_different_circle_is_a_different_cache_entry(self):
+        f = Fake(RANK_ROWS, detail=DETAIL_ROWS)
+        self.run_fetch(f)
+        self.run_fetch(f, circle=wdr.circle_for([(23.7275, 37.9838)]))
+        self.assertEqual(len(f.queries), 4)
 
-    def test_no_qid_means_no_call(self):
+    def test_no_location_means_no_call(self):
         f = Fake(RANK_ROWS)
-        r = self.run_fetch(f, qids=())
-        self.assertEqual((r["status"], r["items"], f.queries), ("no_wikidata", [], []))
+        r = self.run_fetch(f, circle=None)
+        self.assertEqual((r["status"], r["items"], f.queries), ("no_location", [], []))
 
     def test_failures_are_their_own_statuses_and_never_cached(self):
         class ReadTimeout(Exception):
             pass
         cases = [(Fake(exc=ReadTimeout()), "timeout"), (Fake(code=429, text=""), "busy"),
                  (Fake(code=500, text="java.util.concurrent.TimeoutException"), "timeout"),
-                 (Fake(code=503, text="down"), "unavailable"), (Fake(text="not json"), "unavailable"),
+                 (Fake(code=500, text="down"), "unavailable"), (Fake(text="not json"), "unavailable"),
                  (Fake(exc=ConnectionError()), "unavailable")]
         for fake, status in cases:
             r = self.run_fetch(fake)
@@ -155,12 +165,31 @@ class FetchTests(SimpleTestCase):
             self.assertEqual(self.run_fetch(ok)["status"], "ok")
             caches["default"].clear()
 
+    def test_a_gateway_error_is_retried_once_then_reported(self):
+        class Flaky(Fake):
+            calls = 0
+
+            def __call__(self, query, timeout=None):
+                Flaky.calls += 1
+                if Flaky.calls == 1:
+                    return 502, "bad gateway"
+                return super().__call__(query, timeout)
+        f = Flaky(RANK_ROWS, detail=DETAIL_ROWS)
+        with patch("time.sleep"):
+            self.assertEqual(self.run_fetch(f)["status"], "ok")
+        self.assertEqual(Flaky.calls, 3)                     # 502, retry, then stage 2
+        caches["default"].clear()
+        always = Fake(code=502, text="bad gateway")
+        with patch("time.sleep"):
+            r = self.run_fetch(always)
+        self.assertEqual((r["status"], len(always.queries)), ("unavailable", 2))
+
     def test_empty_is_ok_with_no_items_not_an_error(self):
         r = self.run_fetch(Fake([]), kind="events")
         self.assertEqual((r["status"], r["items"]), ("ok", []))
 
     def test_the_real_transport_refuses_under_test(self):
-        r = wdr.fetch_related("people", ["Q84"])      # no patch: must not reach the network
+        r = wdr.fetch_related("people", FetchTests.CIRCLE)      # no patch: must not reach the network
         self.assertEqual(r["status"], "unavailable")
 
 
@@ -181,7 +210,7 @@ class EndpointTests(TestCase):
 
     def test_gated_to_beta_and_to_known_kinds(self):
         f = Fake(RANK_ROWS)
-        members = [{"place_id": "wd:Q84", "title": "London"}]
+        members = [{"place_id": "wd:Q84", "title": "London", "repr_point": [-0.1278, 51.5074]}]
         self.assertEqual(self.post("people", members, f).status_code, 403)       # anonymous
         self.client.force_login(self.plain)
         self.assertEqual(self.post("people", members, f).status_code, 403)
@@ -193,25 +222,25 @@ class EndpointTests(TestCase):
         self.assertEqual(ok.status_code, 200)                                    # presence beside the absences
         self.assertEqual(len(f.queries), 2)
 
-    def test_locus_sends_only_the_qids_of_the_wd_members(self):
+    def test_locus_sends_a_circle_and_nothing_else(self):
         f = Fake(RANK_ROWS)
         self.client.force_login(self.beta)
         r = self.post("events", [
-            {"place_id": "wd:Q84", "title": "London", "repr_point": [-0.1, 51.5], "namespace": "wd"},
-            {"place_id": "gn:2643743", "title": "Secret Name", "repr_point": [-0.12, 51.51], "namespace": "gn"},
-            {"place_id": "wd:Q1 } injected", "title": "Bad"}], f).json()
-        self.assertEqual(r["qids"], ["Q84"])
-        self.assertEqual(len(f.queries), 2)                                     # rank, then label
+            {"place_id": "wd:Q84", "title": "London", "repr_point": [-0.20, 51.50], "namespace": "wd"},
+            {"place_id": "gn:2643743", "title": "Secret Name", "repr_point": [-0.10, 51.55], "namespace": "gn"},
+            {"place_id": "gn:9", "title": "No point here", "namespace": "gn"}], f).json()
+        self.assertEqual(r["circle"]["points"], 2)                               # only the located members
+        self.assertEqual(len(f.queries), 2)                                      # rank, then label
         q = "\n".join(f.queries)
-        self.assertIn("wd:Q84", f.queries[0])
-        for leaked in ("Secret Name", "2643743", "51.51", "injected", "London"):
+        self.assertIn('Point(-0.150 51.525)', f.queries[0])                      # bbox centre, rounded
+        for leaked in ("Secret Name", "2643743", "Q84", "London", "-0.20", "No point here"):
             self.assertNotIn(leaked, q)
 
-    def test_locus_without_a_wikidata_member_calls_nothing(self):
+    def test_locus_without_a_located_member_calls_nothing(self):
         f = Fake(RANK_ROWS)
         self.client.force_login(self.beta)
         r = self.post("people", [{"place_id": "gn:1", "title": "A"}], f).json()
-        self.assertEqual((r["status"], f.queries), ("no_wikidata", []))
+        self.assertEqual((r["status"], f.queries), ("no_location", []))
 
     def test_record_missing_is_404(self):
         self.client.force_login(self.beta)

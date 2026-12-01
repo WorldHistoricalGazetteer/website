@@ -740,9 +740,9 @@ function initEnrichment() {
         loadGlossCards(gloss.querySelector('.enr-body'), recordFetcher(gloss.dataset.endpoint), {
             kind: 'concordance',
             onData: (json) => {
-                // Without a Wikidata record in the group there is nothing to ask Wikidata about.
-                if (wd && Array.isArray(json.members) && !json.members.some((m) => /^wd:Q\d+$/i.test(String(m.key || '')))) {
-                    wd.setAvailable(false, 'None of this group\'s records is a Wikidata item');
+                // Without a located record in the group there is no area to search.
+                if (wd && Array.isArray(json.members) && !json.members.some((m) => m.located)) {
+                    wd.setAvailable(false, 'None of this group\'s records has a location');
                 }
                 // Wikipedia links held in the group's Wikidata records, following their
                 // visibility (views_enrichment.atlas_record_gloss). Only where known.

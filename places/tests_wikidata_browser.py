@@ -52,8 +52,8 @@ class WikidataBrowserTests(base.EnrichmentBrowserTests):
         }""")
         r["two_people"] = d["n"] == 2 and "William Shakespeare" in (d["first"] or "") and "b. 1564" in d["first"]
         r["outbound_new_tab"] = d["href"] == "https://en.wikipedia.org/wiki/William_Shakespeare" and d["blank"] == "_blank" and "noopener" in (d["rel"] or "")
-        r["roles"] = d["roles"][:2] == ["born here", "died here"]
-        r["foot"] = "CC0" in d["foot"] and d["run"].startswith("https://query.wikidata.org/#")
+        r["roles"] = d["roles"][:2] == ["born in Stratford-upon-Avon", "died in Stratford-upon-Avon"]
+        r["foot"] = "CC0" in d["foot"] and "Searched within" in d["foot"] and d["run"].startswith("https://query.wikidata.org/#")
         r["title"] = "People" in d["title"]
         return r, d
 
@@ -69,7 +69,7 @@ class WikidataBrowserTests(base.EnrichmentBrowserTests):
         failed = {k: v for k, v in results.items() if not v}
         self.assertEqual(failed, {}, f"{failed}; dom={d}; errors={self.errors}")
         self.assertEqual(len(t.queries), 2)
-        self.assertIn("wd:Q84", t.queries[0])
+        self.assertIn("wikibase:around", t.queries[0])
         self.assertEqual([u for u in self.external if "wikidata" in u], [])     # the page never calls Wikidata itself
         self.assertEqual(self.errors, [])
 
@@ -95,18 +95,24 @@ class WikidataBrowserTests(base.EnrichmentBrowserTests):
             self.shot(page, "locus_cluster_card", "#locus_result .locus-cluster")
         self.assertEqual(n, 2)
         self.assertEqual(len(t.queries), 2)
-        self.assertIn("wd:Q64", t.queries[0])                                 # Berlin's QID, from the cluster
-        self.assertNotIn("gn:1", "".join(t.queries))
+        self.assertIn("wikibase:around", t.queries[0])                        # a circle round the cluster
+        self.assertNotIn("Q64", "".join(t.queries)); self.assertNotIn("gn:1", "".join(t.queries))
         self.assertEqual(self.errors, [])
 
-    def test_a_group_with_no_wikidata_record_disables_the_buttons(self):
+    def test_buttons_follow_whether_the_group_has_a_location(self):
+        from places.models import Place, PlaceName
+        nowhere = Place.objects.create(title="Nowhere", src_id="N1", dataset=self.A.dataset, ccodes=["GB"])
+        PlaceName.objects.create(place=nowhere, toponym="Nowhere", jsonb={"toponym": "Nowhere"})
         t = Fake(RANK_ROWS, detail=DETAIL_ROWS)
         page = self.new_page()
         with patch.object(wdr, "_requests_transport", side_effect=t), \
                 patch("api.crc_client.crc_fetch_places", side_effect=base.fake_fetch):
-            page.goto(f"{self.live_server_url}/atlas/place/{self.Lonely.pk}/")
+            page.goto(f"{self.live_server_url}/atlas/place/{nowhere.pk}/")
             self.assertTrue(self.wait_for(page, "window.__whgEnrichment && window.__whgEnrichment.gloss === 'ready'", 30000))
             self.assertTrue(self.wait_for(page, "document.querySelectorAll('#record_wikidata .wd-open:disabled').length === 3", 5000))
+            page.goto(f"{self.live_server_url}/atlas/place/{self.Lonely.pk}/")        # has a point
+            self.assertTrue(self.wait_for(page, "window.__whgEnrichment && window.__whgEnrichment.gloss === 'ready'", 30000))
+            self.assertTrue(self.wait_for(page, "document.querySelectorAll('#record_wikidata .wd-open:not(:disabled)').length === 3", 5000))
         self.assertEqual(t.queries, [])
         self.assertEqual(self.errors, [])
 
@@ -122,7 +128,7 @@ class WikidataBrowserTests(base.EnrichmentBrowserTests):
 
 
 # Inherit the fixtures, not the base class's own tests (they would run a second time here).
-_OURS = {"test_people_modal_on_the_record_page", "test_locus_page_buttons_ask_about_the_wikidata_member_only", "test_a_group_with_no_wikidata_record_disables_the_buttons",
+_OURS = {"test_people_modal_on_the_record_page", "test_locus_page_buttons_ask_about_the_wikidata_member_only", "test_buttons_follow_whether_the_group_has_a_location",
          "test_harness_can_fail"}
 for _name in [n for n in dir(base.EnrichmentBrowserTests) if n.startswith("test_") and n not in _OURS]:
     setattr(WikidataBrowserTests, _name, None)

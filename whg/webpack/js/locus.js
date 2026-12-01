@@ -279,8 +279,8 @@ function describeCluster(members) {
         });
         // Beta: People / Archaeology / Events from Wikidata, beside Environment.
         const wd = bindWikidataButtons(document.getElementById('locus_result'), f.wikidata);
-        if (wd && !members.some((m) => /^wd:Q\d+$/i.test(String(m.place_id || '')))) {
-            wd.setAvailable(false, 'None of this cluster\'s records is a Wikidata item');
+        if (wd && !members.some((m) => Array.isArray(m.repr_point) && m.repr_point.length === 2)) {
+            wd.setAvailable(false, 'None of this cluster\'s records has a location');
         }
     }
 }

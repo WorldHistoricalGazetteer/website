@@ -18,11 +18,11 @@ import '../css/wikidataRelated.css';
 
 const KINDS = {
     people: { label: 'People', icon: 'fa-user-group', title: 'People born or died here, from Wikidata',
-        heading: 'People', blurb: 'People Wikidata records as born or died at this place.' },
+        heading: 'People', blurb: 'People Wikidata records as born or died at a place in this area.' },
     archaeology: { label: 'Archaeology', icon: 'fa-trowel', title: 'Archaeological sites here, from Wikidata',
-        heading: 'Archaeology', blurb: 'Archaeological sites Wikidata records as located in this place, at any depth of containment.' },
+        heading: 'Archaeology', blurb: 'Archaeological sites, and anything Wikidata ties to an archaeological culture, in this area.' },
     events: { label: 'Events', icon: 'fa-calendar-days', title: 'Events held here, from Wikidata',
-        heading: 'Events', blurb: 'Dated events Wikidata records as held at this place, or at a place directly within it.' },
+        heading: 'Events', blurb: 'Dated events Wikidata records as held at a place in this area.' },
 };
 
 const state = (window.__whgWikidata = window.__whgWikidata || { fetches: 0 });
@@ -64,7 +64,7 @@ function dates(kind, it) {
 }
 
 function roleChips(it) {
-    return (it.roles || []).map((r) => `<span class="wd-role">${esc(r)} here</span>`).join('');
+    return (it.roles || []).map((r) => `<span class="wd-role">${esc(r)}</span>`).join('');
 }
 
 function itemHTML(kind, it) {
@@ -85,9 +85,8 @@ function itemHTML(kind, it) {
 function sentence(kind, data) {
     const k = KINDS[kind];
     switch (data.status) {
-        case 'no_wikidata':
-            return `None of the records here is a Wikidata item, so there is nothing to ask Wikidata about. `
-                + `Nothing was looked up.`;
+        case 'no_location':
+            return 'None of the records here has a location, so there is no area to search. Nothing was looked up.';
         case 'timeout':
             return `Wikidata took too long to answer. This usually means the place is very large or the list very long; `
                 + `that is not the same as "none found". You can try again.`;
@@ -96,8 +95,8 @@ function sentence(kind, data) {
         case 'unavailable':
             return `Wikidata could not be reached${data.detail ? ` (${data.detail})` : ''}. This is not "none found". You can try again.`;
         case 'ok':
-            return `Wikidata lists no ${k.label.toLowerCase()} for ${data.qids.length === 1 ? 'this item' : 'these items'}. `
-                + `That means none are recorded there, not that there were none.`;
+            return `Wikidata lists no ${k.label.toLowerCase()} in this area. `
+                + 'That means none are recorded there, not that there were none.';
         default:
             return 'The answer could not be read.';
     }
@@ -110,7 +109,10 @@ function render(body, kind, data) {
         return;
     }
     const items = data.items || [];
-    const qids = (data.qids || []).map((q) => `<a href="https://www.wikidata.org/wiki/${esc(q)}" target="_blank" rel="noopener noreferrer">${esc(q)}</a>`).join(', ');
+    const c = data.circle;
+    const area = c ? `Searched within ${c.radius_km} km of ${c.lat.toFixed(3)}, ${c.lon.toFixed(3)}: the extent of `
+        + `${c.points} located record${c.points === 1 ? '' : 's'} plus a margin`
+        + (c.capped ? `. The area was cut to ${c.radius_km} km, so records farther out are not covered` : '') + '.' : '';
     let h = '';
     if (data.status !== 'ok' || !items.length) {
         const retry = ['timeout', 'busy', 'unavailable'].includes(data.status);
@@ -127,11 +129,11 @@ function render(body, kind, data) {
     if (data.unlabelled_omitted) {
         h += `<p class="small text-muted mt-2 mb-0">${data.unlabelled_omitted} item${data.unlabelled_omitted === 1 ? '' : 's'} with no label in any language ${data.unlabelled_omitted === 1 ? 'was' : 'were'} left out.</p>`;
     }
-    if ((data.qids || []).length) {
-        h += `<p class="wd-foot small text-muted mt-3 mb-0">From Wikidata (CC0), asked about ${qids}. `
+    if (c) {
+        h += `<p class="wd-foot small text-muted mt-3 mb-0">${esc(area)} From Wikidata (CC0). `
             + 'Wikidata is edited by volunteers and is incomplete and uneven: rank is the number of Wikimedia language links, '
             + 'which reflects how widely an item is documented, not how important it is.'
-            + (safeUrl(data.query_url) || (data.query_url || '').startsWith('https://query.wikidata.org/#')
+            + ((data.query_url || '').startsWith('https://query.wikidata.org/#')
                 ? ` <a href="${esc(data.query_url)}" target="_blank" rel="noopener noreferrer">Run this query on Wikidata</a>.` : '')
             + '</p>';
     }

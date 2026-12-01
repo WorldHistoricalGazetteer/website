@@ -341,8 +341,8 @@ def atlas_locus_gloss(request):
 
 # ── Wikidata: people, archaeology, events (beta Record and Locus pages) ─────────────────
 # Beta only, on both pages, whatever the v4 release switch says: unlike the Record page's
-# gloss and environment, nothing here is public. Only QIDs go to Wikidata, and only those of
-# members an anonymous visitor could see (``offsite_members``), as for EDOPS.
+# gloss and environment, nothing here is public. Wikidata is sent one rounded coordinate and a radius, computed from
+# the members an anonymous visitor could see (``offsite_members``), as for EDOPS; nothing else.
 WIKIDATA_RATE = "30/min"
 
 
@@ -383,7 +383,7 @@ def atlas_record_wikidata(request, pk, kind):
     group = record_group(place, user=request.user)
     if not group["public"]:
         return JsonResponse({"public": False, "place_id": place.pk})
-    out = wdr.fetch_related(kind, wdr.qids_from_members(offsite_members(group["members"])))
+    out = wdr.fetch_related(kind, wdr.circle_for_members(offsite_members(group["members"])))
     out.update({"public": True, "place_id": place.pk})
     return JsonResponse(out)
 
@@ -398,4 +398,4 @@ def atlas_locus_wikidata(request, kind):
     members, err = _posted_members(request)
     if err:
         return err
-    return JsonResponse(wdr.fetch_related(kind, wdr.qids_from_members(offsite_members(members))))
+    return JsonResponse(wdr.fetch_related(kind, wdr.circle_for_members(offsite_members(members))))
