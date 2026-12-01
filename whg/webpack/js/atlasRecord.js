@@ -46,7 +46,8 @@
 // `concordance` ends as 'ready' | 'empty' | 'not_public' | 'error'.
 
 // enrichment.js first: it brings the shared shell css, which this page's css refines.
-import { loadGlossCards, mountEnvironmentCard, recordFetcher, renderWikipediaLinks } from './enrichment.js';
+import { loadGlossCards, mountEnvironmentCard, recordFetcher, recordKindFetcher, renderWikipediaLinks } from './enrichment.js';
+import { wikidataButtonsHTML, bindWikidataButtons } from './wikidataRelated.js';
 import '../css/atlasRecord.css';
 import { attestationProvenanceHtml, isLinkEnabled, isLinkableId, linkButtonHtml, setLinkDoneHandler } from './attest.js';
 
@@ -725,10 +726,24 @@ function load(root) {
 function initEnrichment() {
     const gloss = document.getElementById('record_gloss');
     const env = document.getElementById('record_environment');
+    // Beta: Wikidata People / Archaeology / Events. The endpoint attribute names the 'people'
+    // URL; the base is that with the kind cut off.
+    let wd = null;
+    const wdCard = document.getElementById('record_wikidata');
+    if (wdCard && wdCard.dataset.endpoint) {
+        const row = wdCard.querySelector('[data-wd-buttons]');
+        row.innerHTML = wikidataButtonsHTML('btn-outline-secondary');
+        row.querySelectorAll('.wd-open').forEach((b) => b.classList.replace('btn-link', 'btn-outline-secondary'));
+        wd = bindWikidataButtons(row, recordKindFetcher(wdCard.dataset.endpoint.replace(/people\/$/, '')));
+    }
     if (gloss && gloss.dataset.endpoint) {
         loadGlossCards(gloss.querySelector('.enr-body'), recordFetcher(gloss.dataset.endpoint), {
             kind: 'concordance',
             onData: (json) => {
+                // Without a Wikidata record in the group there is nothing to ask Wikidata about.
+                if (wd && Array.isArray(json.members) && !json.members.some((m) => /^wd:Q\d+$/i.test(String(m.key || '')))) {
+                    wd.setAvailable(false, 'None of this group\'s records is a Wikidata item');
+                }
                 // Wikipedia links held in the group's Wikidata records, following their
                 // visibility (views_enrichment.atlas_record_gloss). Only where known.
                 const card = document.getElementById('record_elsewhere');

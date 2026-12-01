@@ -12,7 +12,8 @@ from search.views import (AtlasPageView, atlas_search, atlas_place,
 from search.views_locus import atlas_locus_attribution, atlas_locus_mint
 from places.views_record import atlas_record_concordance, atlas_record_page
 from places.views_enrichment import (atlas_locus_environment, atlas_locus_gloss,
-                                     atlas_record_environment, atlas_record_gloss)
+                                     atlas_record_environment, atlas_record_gloss,
+                                     atlas_locus_wikidata, atlas_record_wikidata)
 
 urlpatterns = [
     path('', AtlasPageView.as_view(), name='atlas-page'),
@@ -34,6 +35,9 @@ urlpatterns = [
     path('place/<int:pk>/gloss/', atlas_record_gloss, name='atlas-record-gloss'),
     path('locus/environment/', atlas_locus_environment, name='atlas-locus-environment'),
     path('locus/gloss/', atlas_locus_gloss, name='atlas-locus-gloss'),
+    # Beta: people / archaeology / events from Wikidata for the same group / cluster.
+    path('place/<int:pk>/wikidata/<str:kind>/', atlas_record_wikidata, name='atlas-record-wikidata'),
+    path('locus/wikidata/<str:kind>/', atlas_locus_wikidata, name='atlas-locus-wikidata'),
     # place#325 Stage 4: minting (GET preflight, POST mint); 404 unless
     # the v4 release switch (places.v4_landing), beta-gated when on (search/views_locus.py).
     path('locus/mint/', atlas_locus_mint, name='atlas-locus-mint'),

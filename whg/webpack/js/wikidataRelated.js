@@ -1,0 +1,234 @@
+// whg/webpack/js/wikidataRelated.js
+//
+// Beta: three buttons (People, Archaeology, Events) on the Record and Locus pages, beside the
+// EDOPS Environment button. Each opens a modal listing what Wikidata holds about the Wikidata
+// record(s) in the group / cluster: people born or died there, archaeological sites in it, events
+// held there. The server (places/wikidata_related.py, places/views_enrichment.py) runs a fixed
+// SPARQL query per kind, sends Wikidata nothing but the QIDs, and caches the answer.
+// Nothing is fetched until a button is clicked; a reopen never refetches.
+//
+// wikidataButtonsHTML(cls)                       the three buttons' markup
+// bindWikidataButtons(scopeEl, fetchKind)        wire the buttons inside scopeEl;
+//     fetchKind(kind) -> Promise<{ok, status, data, timeout?}> (enrichment.js fetchers)
+//     -> {setAvailable(bool, why)}  for pages that know up front there is no Wikidata record.
+//
+// Readiness for tests: window.__whgWikidata = {kind: 'idle'|'loading'|'ready'|'error', fetches}.
+
+import '../css/wikidataRelated.css';
+
+const KINDS = {
+    people: { label: 'People', icon: 'fa-user-group', title: 'People born or died here, from Wikidata',
+        heading: 'People', blurb: 'People Wikidata records as born or died at this place.' },
+    archaeology: { label: 'Archaeology', icon: 'fa-trowel', title: 'Archaeological sites here, from Wikidata',
+        heading: 'Archaeology', blurb: 'Archaeological sites Wikidata records as located in this place, at any depth of containment.' },
+    events: { label: 'Events', icon: 'fa-calendar-days', title: 'Events held here, from Wikidata',
+        heading: 'Events', blurb: 'Dated events Wikidata records as held at this place, or at a place directly within it.' },
+};
+
+const state = (window.__whgWikidata = window.__whgWikidata || { fetches: 0 });
+let modalSeq = 0;
+
+function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (c) => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function safeUrl(u) {
+    return typeof u === 'string' && /^https:\/\/([a-z.]+\.)?(wikidata|wikipedia)\.org\//.test(u) ? u : null;
+}
+
+function year(y) {
+    if (y == null) return '';
+    return y < 0 ? `${-y} BCE` : String(y);
+}
+
+export function wikidataButtonsHTML(cls = '') {
+    return Object.entries(KINDS).map(([kind, k]) => (
+        `<button type="button" class="btn btn-link btn-sm wd-open ${esc(cls)}" data-wd-kind="${kind}" `
+        + `aria-haspopup="dialog" title="${esc(k.title)}"><i class="fa-solid ${k.icon} me-1" aria-hidden="true"></i>${esc(k.label)}</button>`
+    )).join('');
+}
+
+function dates(kind, it) {
+    if (kind === 'people') {
+        const bits = [];
+        if (it.start != null) bits.push(`b. ${year(it.start)}`);
+        if (it.end != null) bits.push(`d. ${year(it.end)}`);
+        return bits.join(' · ');
+    }
+    if (kind === 'events') {
+        if (it.start == null) return '';
+        return it.end != null && it.end !== it.start ? `${year(it.start)}–${year(it.end)}` : year(it.start);
+    }
+    return '';
+}
+
+function roleChips(it) {
+    return (it.roles || []).map((r) => `<span class="wd-role">${esc(r)} here</span>`).join('');
+}
+
+function itemHTML(kind, it) {
+    const wp = safeUrl(it.wikipedia_url);
+    const wd = safeUrl(it.wikidata_url);
+    const main = wp || wd;
+    const d = dates(kind, it);
+    return `<li class="wd-item"><div class="wd-item-head">`
+        + `<a href="${esc(main)}" target="_blank" rel="noopener noreferrer" class="wd-label">${esc(it.label)}</a>`
+        + (d ? `<span class="wd-dates">${esc(d)}</span>` : '') + roleChips(it)
+        + `</div>`
+        + (it.description ? `<div class="wd-desc">${esc(it.description)}</div>` : '')
+        + `<div class="wd-links small">`
+        + (wp ? `<a href="${esc(wp)}" target="_blank" rel="noopener noreferrer">Wikipedia</a> · ` : '')
+        + `<a href="${esc(wd)}" target="_blank" rel="noopener noreferrer">Wikidata ${esc(it.qid)}</a></div></li>`;
+}
+
+function sentence(kind, data) {
+    const k = KINDS[kind];
+    switch (data.status) {
+        case 'no_wikidata':
+            return `None of the records here is a Wikidata item, so there is nothing to ask Wikidata about. `
+                + `Nothing was looked up.`;
+        case 'timeout':
+            return `Wikidata took too long to answer. This usually means the place is very large or the list very long; `
+                + `that is not the same as "none found". You can try again.`;
+        case 'busy':
+            return 'Wikidata asked us to slow down just now. Try again in a minute. This is not "none found".';
+        case 'unavailable':
+            return `Wikidata could not be reached${data.detail ? ` (${data.detail})` : ''}. This is not "none found". You can try again.`;
+        case 'ok':
+            return `Wikidata lists no ${k.label.toLowerCase()} for ${data.qids.length === 1 ? 'this item' : 'these items'}. `
+                + `That means none are recorded there, not that there were none.`;
+        default:
+            return 'The answer could not be read.';
+    }
+}
+
+function render(body, kind, data) {
+    const k = KINDS[kind];
+    if (data.public === false) {
+        body.innerHTML = '<p class="text-muted small mb-0">Shown for records in public datasets only, and this record\'s dataset is not public. Nothing was looked up or sent anywhere.</p>';
+        return;
+    }
+    const items = data.items || [];
+    const qids = (data.qids || []).map((q) => `<a href="https://www.wikidata.org/wiki/${esc(q)}" target="_blank" rel="noopener noreferrer">${esc(q)}</a>`).join(', ');
+    let h = '';
+    if (data.status !== 'ok' || !items.length) {
+        const retry = ['timeout', 'busy', 'unavailable'].includes(data.status);
+        h += `<p class="wd-status${retry ? ' wd-status-warn' : ''}">${esc(sentence(kind, data))}</p>`;
+        if (retry) h += '<button type="button" class="btn btn-sm btn-outline-secondary wd-retry">Try again</button>';
+    } else {
+        h += `<p class="small mb-2">${esc(k.blurb)} Most widely documented first.</p><ul class="wd-list">`
+            + items.map((it) => itemHTML(kind, it)).join('') + '</ul>';
+        if (data.truncated) {
+            h += `<p class="small text-muted mt-2 mb-0">Only the first ${items.length} are shown; Wikidata holds more. `
+                + 'Run the query on Wikidata to see them all.</p>';
+        }
+    }
+    if (data.unlabelled_omitted) {
+        h += `<p class="small text-muted mt-2 mb-0">${data.unlabelled_omitted} item${data.unlabelled_omitted === 1 ? '' : 's'} with no label in any language ${data.unlabelled_omitted === 1 ? 'was' : 'were'} left out.</p>`;
+    }
+    if ((data.qids || []).length) {
+        h += `<p class="wd-foot small text-muted mt-3 mb-0">From Wikidata (CC0), asked about ${qids}. `
+            + 'Wikidata is edited by volunteers and is incomplete and uneven: rank is the number of Wikimedia language links, '
+            + 'which reflects how widely an item is documented, not how important it is.'
+            + (safeUrl(data.query_url) || (data.query_url || '').startsWith('https://query.wikidata.org/#')
+                ? ` <a href="${esc(data.query_url)}" target="_blank" rel="noopener noreferrer">Run this query on Wikidata</a>.` : '')
+            + '</p>';
+    }
+    body.innerHTML = h;
+}
+
+export function bindWikidataButtons(scopeEl, fetchKind) {
+    if (!scopeEl || typeof fetchKind !== 'function') return null;
+    const buttons = Array.from(scopeEl.querySelectorAll('[data-wd-kind]'));
+    if (!buttons.length) return null;
+    const n = ++modalSeq;
+    const cache = {};
+    const inflight = {};
+    let modalEl = null;
+    let modal = null;
+    let current = null;
+    let available = true;
+
+    function ensureModal() {
+        if (modalEl) return;
+        modalEl = document.createElement('div');
+        modalEl.className = 'modal fade wd-modal';
+        modalEl.id = `wd_modal_${n}`;
+        modalEl.tabIndex = -1;
+        modalEl.setAttribute('aria-labelledby', `wd_modal_${n}_h`);
+        modalEl.setAttribute('aria-hidden', 'true');
+        modalEl.innerHTML = `<div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+            <div class="modal-header"><h2 class="modal-title h5" id="wd_modal_${n}_h"></h2>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+            <div class="modal-body wd-body"></div>
+            <div class="modal-footer"><button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Close</button></div>
+            </div></div>`;
+        document.body.appendChild(modalEl);
+        const Modal = window.bootstrap && window.bootstrap.Modal;
+        modal = Modal ? (Modal.getOrCreateInstance ? Modal.getOrCreateInstance(modalEl) : new Modal(modalEl)) : null;
+    }
+
+    async function load(kind) {
+        const body = modalEl.querySelector('.wd-body');
+        body.innerHTML = '<div class="enr-loading" role="status"><div class="spinner-border spinner-border-sm text-secondary me-2" aria-hidden="true"></div>'
+            + '<span>Asking Wikidata… large places can take up to a minute.</span></div>';
+        state[kind] = 'loading';
+        state.fetches = (state.fetches || 0) + 1;
+        const res = await fetchKind(kind);
+        if (current !== kind) { delete inflight[kind]; if (res && res.ok && res.data) cache[kind] = res.data; return; }
+        delete inflight[kind];
+        if (!res || !res.ok || !res.data) {
+            const why = res && res.status === 403 ? 'This is a beta feature and this account cannot see it.'
+                : res && res.status === 429 ? 'Asked for too often just now; try again in a minute.'
+                : res && res.timeout ? 'The request took too long.'
+                : `It could not be loaded${res && res.status ? ` (HTTP ${res.status})` : ''}.`;
+            body.innerHTML = `<p class="wd-status wd-status-warn">${esc(why)}</p><button type="button" class="btn btn-sm btn-outline-secondary wd-retry">Try again</button>`;
+            body.querySelector('.wd-retry').addEventListener('click', () => open(kind));
+            state[kind] = 'error';
+            return;
+        }
+        cache[kind] = res.data;
+        paint(kind);
+    }
+
+    function paint(kind) {
+        const body = modalEl.querySelector('.wd-body');
+        const data = cache[kind];
+        render(body, kind, data);
+        const retry = body.querySelector('.wd-retry');
+        if (retry) {
+            // A failure is not cached: Try again asks afresh.
+            retry.addEventListener('click', () => { delete cache[kind]; open(kind); });
+            state[kind] = 'error';
+        } else {
+            state[kind] = 'ready';
+        }
+    }
+
+    function open(kind) {
+        if (!KINDS[kind] || !available) return Promise.resolve();
+        ensureModal();
+        current = kind;
+        const k = KINDS[kind];
+        modalEl.querySelector('.modal-title').innerHTML = `<i class="fa-solid ${k.icon} me-2" aria-hidden="true"></i>${esc(k.heading)} `
+            + '<span class="enr-badge">Wikidata</span>';
+        if (modal) modal.show(); else modalEl.classList.add('show');
+        if (cache[kind]) { paint(kind); return Promise.resolve(); }
+        if (!inflight[kind]) inflight[kind] = load(kind);
+        return inflight[kind];
+    }
+
+    buttons.forEach((b) => b.addEventListener('click', () => open(b.dataset.wdKind)));
+    state.kinds = Object.keys(KINDS);
+    buttons.forEach((b) => { state[b.dataset.wdKind] = state[b.dataset.wdKind] || 'idle'; });
+
+    function setAvailable(ok, why) {
+        available = !!ok;
+        buttons.forEach((b) => {
+            b.disabled = !available;
+            b.title = available ? KINDS[b.dataset.wdKind].title : (why || 'No Wikidata record here');
+        });
+    }
+    return { open, setAvailable };
+}

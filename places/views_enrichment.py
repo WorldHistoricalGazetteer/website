@@ -337,3 +337,65 @@ def atlas_locus_gloss(request):
     return JsonResponse({"gloss": build_gloss(members, kind="locus"),
                          "members": [_member_view(m) for m in members],
                          **wikipedia_payload(members, include_withheld=True)})
+
+
+# ── Wikidata: people, archaeology, events (beta Record and Locus pages) ─────────────────
+# Beta only, on both pages, whatever the v4 release switch says: unlike the Record page's
+# gloss and environment, nothing here is public. Only QIDs go to Wikidata, and only those of
+# members an anonymous visitor could see (``offsite_members``), as for EDOPS.
+WIKIDATA_RATE = "30/min"
+
+
+class WikidataRelatedThrottle(_PublicEnrichmentThrottle):
+    scope = "wikidata_related"
+    rate_name = "WIKIDATA_RATE"
+
+
+def _wikidata_gate(request, kind):
+    from places import wikidata_related as wdr
+    if not _beta(request.user):
+        return _forbidden()
+    if kind not in wdr.KINDS:
+        return JsonResponse({"error": "unknown kind", "kinds": list(wdr.KINDS)}, status=404)
+    throttle = WikidataRelatedThrottle()
+    try:
+        allowed = throttle.allow_request(request, None)
+    except Exception:  # noqa: BLE001
+        allowed = True
+    if not allowed:
+        resp = JsonResponse({"error": "rate limited", "detail": f"at most {WIKIDATA_RATE}"}, status=429)
+        resp["Retry-After"] = str(max(1, int(throttle.wait() or 1)))
+        return resp
+    return None
+
+
+@require_GET
+def atlas_record_wikidata(request, pk, kind):
+    refused = _wikidata_gate(request, kind)
+    if refused is not None:
+        return refused
+    try:
+        place = get_visible_place_or_404(request.user, pk=pk)
+    except Http404:
+        return JsonResponse({"error": "not found", "id": pk}, status=404)
+    from places import wikidata_related as wdr
+    from places.record_group import offsite_members, record_group
+    group = record_group(place, user=request.user)
+    if not group["public"]:
+        return JsonResponse({"public": False, "place_id": place.pk})
+    out = wdr.fetch_related(kind, wdr.qids_from_members(offsite_members(group["members"])))
+    out.update({"public": True, "place_id": place.pk})
+    return JsonResponse(out)
+
+
+@require_POST
+def atlas_locus_wikidata(request, kind):
+    refused = _wikidata_gate(request, kind)
+    if refused is not None:
+        return refused
+    from places import wikidata_related as wdr
+    from places.record_group import offsite_members
+    members, err = _posted_members(request)
+    if err:
+        return err
+    return JsonResponse(wdr.fetch_related(kind, wdr.qids_from_members(offsite_members(members))))

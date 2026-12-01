@@ -39,6 +39,7 @@ import { resolveRecipe, canonicalMemberId } from './locus_resolve.js';
 import '../css/locus.css';
 import { loadGlossCards, locusFetchers, mountEnvironmentCard, renderWikipediaLinks } from './enrichment.js';
 import { edopsIconHTML } from './edopsIcon.js';
+import { wikidataButtonsHTML, bindWikidataButtons } from './wikidataRelated.js';
 import { linkButtonHtml } from './attest.js';
 
 const RESOLVE_TIMEOUT_MS = 35000;
@@ -196,8 +197,8 @@ function renderResult(recipe, data, out) {
     // is rendered only where the server rendered that card's slot (beta viewers),
     // and stays hidden until the card is mounted (describeCluster).
     const envButton = document.getElementById('locus_environment_slot')
-        ? '<button type="button" class="btn btn-link btn-sm locus-env-open" aria-haspopup="dialog" hidden>'
-            + `${edopsIconHTML('me-1')}Environment</button>`
+        ? '<div class="wd-btn-row"><button type="button" class="btn btn-link btn-sm locus-env-open" aria-haspopup="dialog" hidden>'
+            + `${edopsIconHTML('me-1')}Environment</button>${wikidataButtonsHTML()}</div>`
         : '';
     let h = `<div class="rs-card locus-cluster">`
         + `<div class="locus-cluster-head"><h3 class="rs-card-title locus-cluster-title">`
@@ -276,6 +277,11 @@ function describeCluster(members) {
             b.hidden = false;
             b.addEventListener('click', () => env.open());
         });
+        // Beta: People / Archaeology / Events from Wikidata, beside Environment.
+        const wd = bindWikidataButtons(document.getElementById('locus_result'), f.wikidata);
+        if (wd && !members.some((m) => /^wd:Q\d+$/i.test(String(m.place_id || '')))) {
+            wd.setAvailable(false, 'None of this cluster\'s records is a Wikidata item');
+        }
     }
 }
 

@@ -1,0 +1,128 @@
+"""The beta Wikidata People / Archaeology / Events buttons, driven in HEADLESS Chromium.
+
+Opt-in, reusing ``places.tests_enrichment_browser``'s fixtures:
+
+    WHG_BROWSER_TESTS=1 GDAL_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu/libgdal.so.34 \\
+        venv312/bin/python manage.py test places.tests_wikidata_browser --settings=whg.settings_localtest
+
+Needs the committed bundles rebuilt (``npm run build:prod``). Wikidata is never called
+(a fake transport). ``test_harness_can_fail`` runs the same checks with the page's bundle
+blocked and requires them to fail.
+"""
+import json
+from unittest.mock import patch
+
+from places import tests_enrichment_browser as base
+from places import wikidata_related as wdr
+from places.tests_wikidata_related import DETAIL_ROWS, RANK_ROWS, Fake
+
+GATEWAY_WD = {"place_id": "wd:Q84", "title": "London", "namespace": "wd", "repr_point": [-0.12, 51.5],
+              "names": [{"label": "London"}], "types": [{"label": "P"}], "ccodes": ["GB"],
+              "geometries": [{"type": "Point", "coordinates": [-0.12, 51.5]}]}
+
+
+class WikidataBrowserTests(base.EnrichmentBrowserTests):
+    def setUp(self):
+        super().setUp()
+        from places.models import PlaceLink
+        PlaceLink.objects.create(place=self.A, jsonb={"type": "exactMatch", "identifier": "wd:Q84"})
+        base.GATEWAY_DB["wd:Q84"] = GATEWAY_WD
+        self.addCleanup(base.GATEWAY_DB.pop, "wd:Q84", None)
+
+    def checks(self, page, pk, wait_ms=30000):
+        r = {}
+        page.goto(f"{self.live_server_url}/atlas/place/{pk}/")
+        r["gloss_ready"] = self.wait_for(page, "window.__whgEnrichment && window.__whgEnrichment.gloss === 'ready'", wait_ms)
+        r["three_buttons"] = self.wait_for(page, "document.querySelectorAll('#record_wikidata .wd-open').length === 3", 3000 if wait_ms < 5000 else 10000)
+        r["enabled"] = page.evaluate("() => { const b = Array.from(document.querySelectorAll('#record_wikidata .wd-open')); return b.length === 3 && b.every(x => !x.disabled); }")
+        r["idle_before_click"] = page.evaluate("() => (window.__whgWikidata || {}).fetches === 0 || !window.__whgWikidata")
+        try:
+            page.click("#record_wikidata [data-wd-kind='people']", timeout=4000)
+        except Exception:  # noqa: BLE001 — a missing button is a finding
+            return r, {}
+        r["ready"] = self.wait_for(page, "window.__whgWikidata && window.__whgWikidata.people === 'ready'", wait_ms)
+        d = page.evaluate("""() => {
+            const m = document.querySelector('.wd-modal');
+            const items = Array.from(m.querySelectorAll('.wd-item'));
+            const a = items[0] && items[0].querySelector('a.wd-label');
+            return {n: items.length, first: items[0] && items[0].innerText, href: a && a.href,
+                    blank: a && a.target, rel: a && a.rel, roles: Array.from(m.querySelectorAll('.wd-role')).map(e => e.innerText),
+                    foot: (m.querySelector('.wd-foot') || {}).innerText || '',
+                    run: (m.querySelector('.wd-foot a[href^="https://query.wikidata.org/"]') || {}).href || '', title: m.querySelector('.modal-title').innerText};
+        }""")
+        r["two_people"] = d["n"] == 2 and "William Shakespeare" in (d["first"] or "") and "b. 1564" in d["first"]
+        r["outbound_new_tab"] = d["href"] == "https://en.wikipedia.org/wiki/William_Shakespeare" and d["blank"] == "_blank" and "noopener" in (d["rel"] or "")
+        r["roles"] = d["roles"][:2] == ["born here", "died here"]
+        r["foot"] = "CC0" in d["foot"] and d["run"].startswith("https://query.wikidata.org/#")
+        r["title"] = "People" in d["title"]
+        return r, d
+
+    def test_people_modal_on_the_record_page(self):
+        t = Fake(RANK_ROWS, detail=DETAIL_ROWS)
+        page = self.new_page()
+        with patch.object(wdr, "_requests_transport", side_effect=t), \
+                patch("api.crc_client.crc_fetch_places", side_effect=base.fake_fetch):
+            results, d = self.checks(page, self.A.pk)
+            self.shot(page, "record_wikidata_people", ".wd-modal .modal-content")
+            page.keyboard.press("Escape")
+            self.shot(page, "record_wikidata_card", "#record_wikidata")
+        failed = {k: v for k, v in results.items() if not v}
+        self.assertEqual(failed, {}, f"{failed}; dom={d}; errors={self.errors}")
+        self.assertEqual(len(t.queries), 2)
+        self.assertIn("wd:Q84", t.queries[0])
+        self.assertEqual([u for u in self.external if "wikidata" in u], [])     # the page never calls Wikidata itself
+        self.assertEqual(self.errors, [])
+
+    def test_locus_page_buttons_ask_about_the_wikidata_member_only(self):
+        from django.test import override_settings
+        from search.tests_locus import FakeGateway, token
+        t = Fake(RANK_ROWS, detail=DETAIL_ROWS)
+        page = self.new_page()
+        page.add_init_script("try { localStorage.setItem('whg.debug', '1'); } catch (e) {}")
+        with override_settings(CRC_GATEWAY_URL="http://gateway.invalid", CRC_GATEWAY_TIMEOUT=2), \
+                patch("api.crc_client.requests.post", side_effect=FakeGateway()), \
+                patch.object(wdr, "_requests_transport", side_effect=t), \
+                patch("api.edop_client._requests_transport", side_effect=RuntimeError("EDOPS not wanted")):
+            page.goto(f"{self.live_server_url}/atlas/locus/?r={token()}")
+            self.assertTrue(self.wait_for(page, "document.querySelectorAll('#locus_result .wd-open:not(:disabled)').length === 3", 45000),
+                            f"errors={self.errors}")
+            self.assertEqual(t.queries, [])                                   # nothing asked until a click
+            page.click("#locus_result [data-wd-kind='events']")
+            self.assertTrue(self.wait_for(page, "window.__whgWikidata && window.__whgWikidata.events === 'ready'", 30000))
+            n = page.evaluate("document.querySelectorAll('.wd-modal .wd-item').length")
+            self.shot(page, "locus_wikidata_events", ".wd-modal .modal-content")
+            page.keyboard.press("Escape")
+            self.shot(page, "locus_cluster_card", "#locus_result .locus-cluster")
+        self.assertEqual(n, 2)
+        self.assertEqual(len(t.queries), 2)
+        self.assertIn("wd:Q64", t.queries[0])                                 # Berlin's QID, from the cluster
+        self.assertNotIn("gn:1", "".join(t.queries))
+        self.assertEqual(self.errors, [])
+
+    def test_a_group_with_no_wikidata_record_disables_the_buttons(self):
+        t = Fake(RANK_ROWS, detail=DETAIL_ROWS)
+        page = self.new_page()
+        with patch.object(wdr, "_requests_transport", side_effect=t), \
+                patch("api.crc_client.crc_fetch_places", side_effect=base.fake_fetch):
+            page.goto(f"{self.live_server_url}/atlas/place/{self.Lonely.pk}/")
+            self.assertTrue(self.wait_for(page, "window.__whgEnrichment && window.__whgEnrichment.gloss === 'ready'", 30000))
+            self.assertTrue(self.wait_for(page, "document.querySelectorAll('#record_wikidata .wd-open:disabled').length === 3", 5000))
+        self.assertEqual(t.queries, [])
+        self.assertEqual(self.errors, [])
+
+    def test_harness_can_fail(self):
+        t = Fake(RANK_ROWS, detail=DETAIL_ROWS)
+        page = self.new_page(block="atlas_record.bundle.js")
+        with patch.object(wdr, "_requests_transport", side_effect=t), \
+                patch("api.crc_client.crc_fetch_places", side_effect=base.fake_fetch):
+            results, d = self.checks(page, self.A.pk, wait_ms=3000)
+        self.assertEqual({k: v for k, v in results.items() if v and k not in ("idle_before_click",)}, {},
+                         "checks passed on a page with no bundle")
+        self.assertEqual(t.queries, [])
+
+
+# Inherit the fixtures, not the base class's own tests (they would run a second time here).
+_OURS = {"test_people_modal_on_the_record_page", "test_locus_page_buttons_ask_about_the_wikidata_member_only", "test_a_group_with_no_wikidata_record_disables_the_buttons",
+         "test_harness_can_fail"}
+for _name in [n for n in dir(base.EnrichmentBrowserTests) if n.startswith("test_") and n not in _OURS]:
+    setattr(WikidataBrowserTests, _name, None)

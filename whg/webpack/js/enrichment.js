@@ -111,6 +111,11 @@ export function recordFetcher(url) {
     return () => getJSON(url);
 }
 
+/** Record page: GET `<base><kind>/` (the beta Wikidata People / Archaeology / Events). */
+export function recordKindFetcher(base) {
+    return (kind) => getJSON(`${base}${encodeURIComponent(kind)}/`);
+}
+
 // A wd: hit's Wikipedia sitelinks, if the hit carries `links` (the gateway search model
 // does not declare them today: places/wikipedia_links.py). English first, at most 20 per
 // member, so 200 members stay well inside the endpoint's 512 KiB body limit.
@@ -137,7 +142,8 @@ export function locusFetchers(members) {
         method: 'POST', body: JSON.stringify({ members: slim }),
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRFToken': window.csrfToken || '' },
     });
-    return { gloss: post('/atlas/locus/gloss/'), environment: post('/atlas/locus/environment/'), cap };
+    const wikidata = (kind) => post(`/atlas/locus/wikidata/${encodeURIComponent(kind)}/`)();
+    return { gloss: post('/atlas/locus/gloss/'), environment: post('/atlas/locus/environment/'), wikidata, cap };
 }
 
 // ── gloss ───────────────────────────────────────────────────────────────────
