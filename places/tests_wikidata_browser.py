@@ -98,9 +98,12 @@ class WikidataBrowserTests(base.EnrichmentBrowserTests):
             page.click("#record_elsewhere .wd-nearby-show")
             self.assertTrue(self.wait_for(page, "window.__whgWikidata && window.__whgWikidata.nearby === 'ready'", 30000))
             d = page.evaluate("""() => { const a = document.querySelector('#record_nearby .wd-nearby-list a.wd-label');
+                const ul = document.querySelector('#record_nearby .wd-nearby-list'); const cs = getComputedStyle(ul);
                 return {t: a && a.innerText, href: a && a.href, blank: a && a.target,
+                        scrolls: cs.overflowY === 'auto' && cs.maxHeight !== 'none' && parseFloat(cs.maxHeight) <= window.innerHeight * 0.61,
                         text: document.querySelector('#record_nearby').innerText}; }""")
         self.assertEqual((d["t"], d["blank"]), ("Tower of London", "_blank"))
+        self.assertTrue(d["scrolls"], "the nearby list has no vertical limit")
         self.assertEqual(d["href"], "https://en.wikipedia.org/wiki/Tower_of_London")
         self.assertIn("CC BY-SA 4.0", d["text"]); self.assertIn("A historic castle.", d["text"])
         self.assertEqual(len([a for a in asked if a[1] == "geosearch"]), 1)

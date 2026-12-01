@@ -12,3 +12,5 @@
 .wd-desc { color: #444; font-size: .9rem; }
 .wd-status-warn { color: #8a4b00; }
 .wd-extract { color: #333; font-size: .88rem; margin: .15rem 0; }
+/* "Nearby on Wikipedia" sits in a side card: keep a long list inside it and scroll. */
+.wd-nearby-list { max-height: min(24rem, 60vh); overflow-y: auto; padding-right: .4rem; overscroll-behavior: contain; }
