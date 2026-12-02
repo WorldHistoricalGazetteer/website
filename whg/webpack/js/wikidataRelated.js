@@ -299,17 +299,19 @@ function filterCounts(data) {
     const n = (k) => `${k} article${k === 1 ? '' : 's'}`;
     const kept = !!(data.window && data.window.undated);
     const out = [];
-    if (!kept && f.undated) out.push(`${f.undated} with no date`);
+    if (!kept && f.undated) out.push(`${f.undated} undated`);
     if (f.outside) out.push(`${f.outside} outside the window`);
     return `Checked ${n(f.checked)}; ${f.passed} ${f.passed === 1 ? 'is' : 'are'} kept`
-        + (kept && f.undated ? ` (${f.undated} of them with no date)` : '') + '.'
+        + (kept && f.undated ? ` (${f.undated} of them undated)` : '') + '.'
         + (out.length ? ` Left out: ${out.join(', ')}.` : '')
         + (f.passed > (data.items || []).length ? ` The nearest ${(data.items || []).length} are shown, dated ones first.` : '')
         + (f.pool_cut ? ' Only the articles nearest the centre were checked, so there may be others farther out.' : '');
 }
 
 function nearbyDates(it) {
-    if (it.dated === false) return 'no date in Wikidata';
+    if (it.dated === false) {
+        return it.end_only == null ? 'no date in Wikidata' : `no start date in Wikidata (ends ${yearLabel(it.end_only)})`;
+    }
     if (it.start == null && it.end == null) return '';
     if (it.start === it.end) return yearLabel(it.start);
     return `${it.start == null ? '…' : yearLabel(it.start)}–${it.end == null ? '…' : yearLabel(it.end)}`;

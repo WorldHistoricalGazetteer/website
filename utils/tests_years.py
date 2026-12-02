@@ -23,7 +23,7 @@ class YearTests(SimpleTestCase):
         from api.serializers_api import PeriodPreviewSerializer as P
         # PeriodO writes 30 BCE as -0029 (periods/p0dataset.json)
         self.assertEqual([P.format_year(y) for y in (-29, 0, 800, 1500, -201299999, None)],
-                         ["30 BCE", "1 BCE", "800 CE", "1500 CE", "201,300,000 BCE", "Unknown"])
+                         ["30 BCE", "1 BCE", "800 CE", "1500 CE", "201,299,999 BCE", "Unknown"])
 
     def test_gloss_and_recipe_labels(self):
         from datasets.candidates import _year as candidate
@@ -42,3 +42,12 @@ class BrowserDateParserTests(SimpleTestCase):
         run = subprocess.run(["node", "--no-warnings", str(Path(settings.BASE_DIR) / "scripts" / "check-dates.mjs")],
                              capture_output=True, text=True, timeout=120)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
+class DeepTimeTests(SimpleTestCase):
+    def test_very_large_years_are_never_shifted(self):
+        for y in (-575_000_000, -1_626_050, -100_000):
+            self.assertEqual(to_historical(y), y)
+            self.assertEqual(to_astronomical(y), y)
+        self.assertEqual(to_historical(-99_999), -100_000)
+        self.assertEqual(to_historical(-499), -500)

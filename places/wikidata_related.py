@@ -39,7 +39,9 @@ this. With a window, stage 1 filters BEFORE ranking and cutting, on the item's o
 * events: P585 or P580, to P582. Both modes are the same test; ``undated`` cannot apply,
   because an event is only found here if it carries a date;
 * archaeology: P571 / P580 (from) and P576 / P582 (until). ``possibly`` = nothing in those dates
-  rules the window out (a missing side is open); ``definitely`` = the dated span overlaps it.
+  rules the window out (a missing end is open); ``definitely`` = the dated span overlaps it.
+  An end with no start counts as undated (place#370); the same holds for nearby articles that
+  are not about people.
   Most sites carry none of these, so ``undated`` decides most of the answer. Period (P2348) and
   culture (P2596) labels are NOT read as dates.
 
@@ -167,12 +169,13 @@ def date_filter_note(kind: str, w: Window) -> str:
                 "whose recorded year falls in it.")
         none = "a birth or death year"
     else:
-        rule = ("Sites whose inception, start, end or demolition years do not rule it out (a missing "
-                "side counts as open)." if possibly else
+        rule = ("Sites with an inception or start year whose recorded years do not rule it out (a missing "
+                "end counts as open)." if possibly else
                 "Sites whose recorded years (inception or start, to end or demolition) overlap it or, "
-                "where only one side is recorded, whose recorded year falls in it.")
+                "where only the start is recorded, whose start falls in it.")
+        rule += " A site with an end but no start counts as undated."
         rule += " Period and archaeological-culture labels are not read as dates."
-        none = "any of those years"
+        none = "an inception or start year"
     kept = (f" Items without {none} are included, because the recipe includes undated records; "
             "nothing shows that they belong to this period." if w.undated
             else f" Items without {none} are left out.")
@@ -202,9 +205,13 @@ def _date_filter(kind: str, w: Window) -> str:
     elif kind == "people":
         cond = overlap(f"COALESCE(YEAR(?from), YEAR(?until) - {LIFESPAN_YEARS})",
                        f"COALESCE(YEAR(?until), YEAR(?from) + {LIFESPAN_YEARS})")
-    else:                                   # archaeology, possibly: a missing side is open
-        cond = " && ".join(([f"(!BOUND(?from) || YEAR(?from) <= {end})"] if end is not None else [])
+    else:                                   # archaeology, possibly: a missing end is open
+        cond = " && ".join(([f"YEAR(?from) <= {end}"] if end is not None else [])
                            + ([f"(!BOUND(?until) || YEAR(?until) >= {start})"] if start is not None else []))
+    if kind != "people":                    # an end with no start counts as undated (place#370)
+        if w.undated:
+            return lines + f"  FILTER(!BOUND(?from) || ({cond or 'true'}))"
+        return lines + f"  FILTER(BOUND(?from){' && ' + cond if cond else ''})"
     if w.undated:
         return lines + f"  FILTER((!BOUND(?from) && !BOUND(?until)) || ({cond}))"
     return lines + f"  FILTER((BOUND(?from) || BOUND(?until)) && {cond})"
@@ -290,7 +297,8 @@ def build_query(kind: str, c: Circle, window: "Window | None" = None) -> str:
     if window is not None:
         body += _date_filter(kind, window)
         if window.undated and kind != "events":     # dated matches are never cut to make room for undated ones
-            select += " ((BOUND(?from) || BOUND(?until)) AS ?dated)"
+            dated = "(BOUND(?from) || BOUND(?until))" if kind == "people" else "BOUND(?from)"
+            select += f" ({dated} AS ?dated)"
             order = "DESC(?dated) DESC(?sl)"
     return f"SELECT DISTINCT {select} WHERE {{\n  {body}\n}}\nORDER BY {order}\nLIMIT {ROW_LIMIT}"
 
@@ -705,10 +713,11 @@ def window_test(facts: "dict | None", w: Window) -> tuple:
     first = min(firsts) if firsts else None
     last = max(lasts) if lasts else None
     possibly = w.mode == "possibly"
-    if first is None and last is None:
+    if first is None and (last is None or not human):
+        # a place with an end but no start says nothing about when it began: undated (place#370)
         points = facts.get("P585", [])
         if not points:
-            return None, None, None
+            return None, None, last
         first, last = min(points), max(points)
         lo, hi = first, last
     elif not possibly:
@@ -716,7 +725,7 @@ def window_test(facts: "dict | None", w: Window) -> tuple:
     elif human:
         lo = first if first is not None else last - LIFESPAN_YEARS
         hi = last if last is not None else first + LIFESPAN_YEARS
-    else:                           # a missing side is open
+    else:                           # a missing end is open
         lo, hi = first, last
     start = None if w.start is None else to_astronomical(w.start)
     end = None if w.end is None else to_astronomical(w.end)
@@ -727,13 +736,13 @@ def window_test(facts: "dict | None", w: Window) -> tuple:
 def nearby_filter_note(w: Window) -> str:
     possibly = w.mode == "possibly"
     rule = (f"A person is kept if their life could overlap it (a missing birth or death is assumed to be within "
-            f"{LIFESPAN_YEARS} years of the other); anything else if its inception, start, end or dissolution "
-            "years do not rule it out." if possibly else
+            f"{LIFESPAN_YEARS} years of the other); anything else needs an inception or start year, and "
+            "is kept unless its dissolution or end rules it out (with an end alone it counts as undated)." if possibly else
             "An article is kept if the years recorded for its subject (birth to death, or inception or start to "
-            "dissolution or end, or the single year recorded) overlap it.")
-    kept = (" Articles with none of those years are included, because the recipe includes undated records; "
+            "dissolution or end, or the single year recorded) overlap it. An end with no start counts as undated.")
+    kept = (" Undated articles are included, because the recipe includes undated records; "
             "nothing shows that they belong to this period." if w.undated
-            else " Articles with none of those years are left out.")
+            else " Undated articles are left out.")
     return (f"Filtered by the recipe's date window: {window_label(w)}, “{w.mode}”, using the dates Wikidata "
             f"records for each article's subject. {rule}{kept}")
 
@@ -806,6 +815,8 @@ def fetch_nearby(c: "Circle | None", langs=None, window: "Window | None" = None)
                     counts["undated"] += 1
                     if window.undated:
                         it["dated"] = False
+                        if last is not None:            # an end alone: shown, but not filtered on
+                            it["end_only"] = to_historical(last)
                         items.append(it)
                 else:
                     counts["outside"] += 1

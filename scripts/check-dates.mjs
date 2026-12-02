@@ -72,7 +72,7 @@ expect('LP-TSV: CE untouched', years.isoToHistorical('1505-09-29'), '1505-09-29'
 expect('LP-TSV: empty', years.isoToHistorical(''), '');
 expect('LP-TSV in, LP-TSV out', years.isoToHistorical(parseDate('-320').startISO), '-0320-01-01');
 expect('From box to ISO', [-500, -1, 800, null, -201300000].map(years.historicalToIsoYear),
-	['-0499', '0000', '0800', '', '-201299999']);
+	['-0499', '0000', '0800', '', '-201300000']);
 
 // Map your Data's own column rule, evaluated from the real source
 const src = fs.readFileSync(js('reconciliation.js'), 'utf8');

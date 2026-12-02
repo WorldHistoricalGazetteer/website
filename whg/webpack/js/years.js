@@ -9,12 +9,15 @@
 // From here up, digits are grouped: geological periods run to hundreds of millions.
 const GROUP_FROM = 10000;
 
+// From this far back years are round figures and are never shifted (as utils/years.py).
+const DEEP_TIME = -100000;
+
 export function toHistorical(y) {
-    return y == null || y > 0 ? y : y - 1;
+    return y == null || y > 0 || y <= DEEP_TIME ? y : y - 1;
 }
 
 export function toAstronomical(y) {
-    return y != null && y < 0 ? y + 1 : y;
+    return y != null && y < 0 && y > DEEP_TIME ? y + 1 : y;
 }
 
 function digits(y) {

@@ -21,15 +21,20 @@ the stored data being searched does not, so convert where a value crosses from o
 GROUP_FROM = 10_000
 
 
+# From this far back a single year is meaningless and the figure is a round one ("575 million
+# years ago"), so it is never shifted: -575000000 stays "575,000,000 BCE".
+DEEP_TIME = -100_000
+
+
 def to_historical(y):
     """An astronomical year in historical numbering (0 -> -1, -499 -> -500)."""
-    return y if y is None or y > 0 else y - 1
+    return y if y is None or y > 0 or y <= DEEP_TIME else y - 1
 
 
 def to_astronomical(y):
     """A historical year in astronomical numbering (-500 -> -499). Historical numbering has
     no year 0; a 0 is returned unchanged."""
-    return y + 1 if y is not None and y < 0 else y
+    return y + 1 if y is not None and DEEP_TIME < y < 0 else y
 
 
 def digits(y: int) -> str:

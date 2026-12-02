@@ -56,7 +56,7 @@ class PeriodSuggestYearsTests(SimpleTestCase):
         got, _ = self._get([_hit('a', 'A'), _hit('b', 'B')], {'return_value': {
             'place:po:a': _bounds(-29, 0), 'place:po:b': _bounds(-201300000, -145000000)}})
         self.assertEqual(got['place:po:a'], (-30, -1))
-        self.assertEqual(got['place:po:b'], (-201300001, -145000001))
+        self.assertEqual(got['place:po:b'], (-201300000, -145000000))
 
     def test_the_asked_window_reaches_the_gateway_in_periodo_numbering(self):
         request = RequestFactory().get('/reconcile/periods/suggest', {'q': 'x', 'start': '-500', 'end': '200'})

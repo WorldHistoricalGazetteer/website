@@ -230,7 +230,7 @@ function parseSingle(raw, opts) {
   // Strip era, whether glued to the digits ("200BCE") or standalone ("500 CE", "AD 500").
   s = s.replace(/(\d)\s*(bce|bc|ce|ad)\b/ig, '$1').replace(/\b(bce|bc|ce|ad)\b/ig, ' ').replace(/\s+/g, ' ').trim();
   // N BC is astronomical 1 − N. A signed number is read in the caller's numbering.
-  const applyEra = (y) => (bc ? 1 - Math.abs(y) : (opts.numbering === 'iso' ? y : toAstronomical(y)));
+  const applyEra = (y) => (bc ? toAstronomical(-Math.abs(y)) : (opts.numbering === 'iso' ? y : toAstronomical(y)));
 
   let m;
 

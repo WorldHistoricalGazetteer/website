@@ -217,7 +217,7 @@ class WikidataBrowserTests(base.EnrichmentBrowserTests):
             self.shot(page, "locus_nearby_window", "#locus_elsewhere")
         self.assertIn("could not be checked", failed)
         self.assertNotIn("Parthenon", failed)
-        for words in ("500 BCE–100", "Checked 3 articles; 1 is kept.", "1 with no date", "1 outside the window",
+        for words in ("500 BCE–100", "Checked 3 articles; 1 is kept.", "1 undated", "1 outside the window",
                       "Parthenon", "447 BCE", "A temple."):
             self.assertIn(words, shown)
         self.assertNotIn("New Museum", shown)

@@ -459,9 +459,10 @@ class WindowTests(SimpleTestCase):
         self.assertNotIn("120", definitely)
 
     def test_undated_is_kept_only_when_the_recipe_says_so_and_ranked_after_dated(self):
-        for kind in ("people", "archaeology"):
+        for kind, undated in (("people", "FILTER((!BOUND(?from) && !BOUND(?until)) ||"),
+                              ("archaeology", "FILTER(!BOUND(?from) ||")):
             kept = wdr.build_query(kind, ATHENS, wdr.Window(332, 1010, "possibly", True))
-            self.assertIn("FILTER((!BOUND(?from) && !BOUND(?until)) ||", kept)
+            self.assertIn(undated, kept)
             self.assertIn("ORDER BY DESC(?dated) DESC(?sl)", kept)
             left = wdr.build_query(kind, ATHENS, wdr.Window(332, 1010, "possibly", False))
             self.assertNotIn("!BOUND(?from) && !BOUND(?until)", left)
@@ -471,7 +472,7 @@ class WindowTests(SimpleTestCase):
         a = wdr.build_query("archaeology", ATHENS, wdr.Window(332, 1010, "possibly", False))
         self.assertIn("wdt:P571|wdt:P580 ?from", a)
         self.assertIn("wdt:P576|wdt:P582 ?until", a)
-        self.assertIn("(!BOUND(?from) || YEAR(?from) <= 1010) && (!BOUND(?until) || YEAR(?until) >= 332)", a)
+        self.assertIn("FILTER(BOUND(?from) && YEAR(?from) <= 1010 && (!BOUND(?until) || YEAR(?until) >= 332))", a)
         e = wdr.build_query("events", ATHENS, wdr.Window(332, 1010, "possibly", True))
         self.assertIn("YEAR(?when) <= 1010 && COALESCE(YEAR(?until), YEAR(?when)) >= 332", e)
         self.assertNotIn("!BOUND", e)                                            # no undated events
@@ -502,8 +503,8 @@ class WindowTests(SimpleTestCase):
     def test_a_geological_window_and_year(self):
         w = wdr.parse_window({"start": -201300000, "end": -145000000, "mode": "definitely"})
         q = wdr.build_query("archaeology", ATHENS, w)
-        self.assertIn("<= -144999999", q)
-        self.assertIn(">= -201299999", q)
+        self.assertIn("<= -145000000", q)       # deep time is never shifted by a year
+        self.assertIn(">= -201300000", q)
         self.assertEqual(wdr.window_label(w), "201,300,000 BCE–145,000,000 BCE")
         self.assertEqual(wdr._year("-201299999-01-01T00:00:00Z"), -201299999)
 
@@ -656,6 +657,11 @@ class WindowTestRules(SimpleTestCase):
         self.assertTrue(self.check(gone, 150, 400, "definitely"))
         self.assertTrue(self.check({"P585": [1066]}, 1000, 1100))
         self.assertFalse(self.check({"P585": [1066]}, 1100, 1200))
+
+    def test_an_end_with_no_start_is_undated_for_places_not_people(self):
+        for mode in ("possibly", "definitely"):
+            self.assertIsNone(self.check({"human": False, "P576": [2013]}, 332, 1010, mode), mode)
+        self.assertTrue(self.check({"human": True, "P570": [1000]}, 880, 890))
 
     def test_the_bce_boundary(self):
         # astronomical -398 is 399 BCE

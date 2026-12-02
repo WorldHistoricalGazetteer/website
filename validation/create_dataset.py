@@ -19,6 +19,7 @@ from django.utils import timezone
 from datasets.models import Dataset, DatasetFile
 from datasets.place_types import aat_id_from_identifier, fclasses_for_aat
 from datasets.utils import aliasIt, ccodesFromGeom
+from utils.years import to_historical
 from validation.placeholders import is_placeholder_link
 from main.models import Log
 from places.models import PlaceGeom, PlaceWhen, PlaceLink, PlaceRelated, PlaceDescription, PlaceDepiction, PlaceName, \
@@ -224,7 +225,7 @@ def save_dataset(task_id):
 
         try:
             logger.debug(f"Trying ds_insert...")
-            ds_insert(jsonld_filepath, dataset, task_id)
+            ds_insert(jsonld_filepath, dataset, task_id, iso_years=not delimited_filepath)
         except Exception as e:
             dataset.delete()
             raise
@@ -369,7 +370,9 @@ def save_dataset(task_id):
     redis_client.hset(task_id, 'insertion_error', message)
 
 
-def ds_insert(jsonld_filepath, ds, task_id):
+def ds_insert(jsonld_filepath, ds, task_id, iso_years=True):
+    """``iso_years``: the file's dates are LPF's ISO 8601 (astronomical) years. False for a
+    delimited upload converted to LPF, whose years are historical (place#369)."""
     places_already_exist = Place.objects.filter(dataset=ds.label).exists()
     if places_already_exist:
         message = f"Database already contains places for dataset '{ds.label}'. Cannot add more."
@@ -498,7 +501,7 @@ def ds_insert(jsonld_filepath, ds, task_id):
                     if ccodes is None and geojson:
                         ccodes = ccodesFromGeom(geojson)
                     # logger.debug(f'ccodes: {ccodes}')
-                    intervals, minmax = parse_dates(feat)
+                    intervals, minmax = parse_dates(feat, iso_years)
                     # logger.debug(f"intervals: {intervals}")
                     # logger.debug(f"minmax: {minmax}")
                     fclass_list = get_fclass_list(feat)
@@ -592,7 +595,7 @@ def ds_insert(jsonld_filepath, ds, task_id):
         logger.error(f"ds_insert: could not resync id sequences: {e}")
 
 
-def parse_dates(feature):
+def parse_dates(feature, iso_years=True):
     """Collect the feature's temporal claims ABOUT THE PLACE, for `Place.minmax` / `Place.timespans`.
 
     Deliberately NOT every location LPF permits a `when`. A `when` on the geometry is a claim about
@@ -609,6 +612,10 @@ def parse_dates(feature):
 
     The other locations stay: a name, a type or a relation holding during a period each attest the
     PLACE at that time, which is what `minmax` is for.
+
+    The years returned are historical (-500 is 500 BCE), as the app's are. With ``iso_years`` the
+    strings read are ISO 8601, where "-0499" is 500 BCE, so they are converted (place#369). The
+    feature's own `when` is stored as written either way.
     """
     paths = [  # `when` locations that speak about the place itself
         ['when'],
@@ -620,19 +627,20 @@ def parse_dates(feature):
 
     timespans = []
 
+    def in_app_numbering(year):
+        return to_historical(year) if iso_years else year
+
     def reduce_timespan_to_years(timespan):
 
         def extract_year(date_str):
             if date_str is None:
                 return None
             if isinstance(date_str, (int, float)):
-                return int(date_str)
+                return in_app_numbering(int(date_str))
             if not isinstance(date_str, str):
                 return None
-            match = re.match(r'^-?\d{1,4}', date_str)
-            if not match:
-                match = re.match(r'^-\d{5,}', date_str)
-            return int(match.group(0)) if match else None
+            match = re.match(r'^-\d{5,}', date_str) or re.match(r'^-?\d{1,4}', date_str)
+            return in_app_numbering(int(match.group(0))) if match else None
 
         def extract_from_dates(dates):
             return {extract_year(dates.get(key)) for key in ('in', 'earliest', 'latest') if dates.get(key)}
