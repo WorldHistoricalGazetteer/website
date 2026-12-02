@@ -806,25 +806,23 @@ class PeriodSuggestView(APIView):
         results.sort(key=lambda r: r['_gw'] + 1.5 * geo_score(r), reverse=True)
         shortlist = results[:limit]
 
-        # Authoritative temporal bounds: PeriodO labels often omit years (e.g. bare "Ming dynasty"),
-        # so batch-fetch the real begin/end from the gateway (extend: whg:temporal_objects) for the
-        # rows still lacking years, and prefer them over the label parse. A single batched call is safe
-        # now that the gateway resolves each id independently (WorldHistoricalGazetteer/place#114 fixed
-        # in indexing@8c74228 — null ES fields no longer 500 and poison the whole batch).
-        need = [r for r in shortlist if r['start'] is None or r['stop'] is None]
-        if need:
+        # Authoritative temporal bounds come from the record (extend: whg:temporal_objects), batched for
+        # the whole shortlist. The label parse above is only a FALLBACK: labels omit years (bare "Ming
+        # dynasty") and mislead the parser ("ca. 2500 - ca. 800 BC" reads as -800..2500) (place#366).
+        # A single batched call is safe now that the gateway resolves each id independently
+        # (WorldHistoricalGazetteer/place#114, fixed in indexing@8c74228).
+        if shortlist:
             try:
-                ext = crc_extend([r['id'] for r in need], [{'id': 'whg:temporal_objects'}],
+                ext = crc_extend([r['id'] for r in shortlist], [{'id': 'whg:temporal_objects'}],
                                  user=request.user) or {}
             except Exception as e:
                 logger.warning('PeriodSuggest temporal extend error: %s', e)
                 ext = {}
-            for r in need:
+            for r in shortlist:
                 b, e = _bounds_from_extend((ext.get(r['id']) or {}).get('whg:temporal_objects'))
-                if b is not None:
-                    r['start'] = b
-                if e is not None:
-                    r['stop'] = e
+                # Replace BOTH sides together: mixing a record year with a label year could invert them.
+                if b is not None or e is not None:
+                    r['start'], r['stop'] = b, e
 
         # Final rank now that temporal overlap is known.
         for r in shortlist:

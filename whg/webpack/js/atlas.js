@@ -21,6 +21,7 @@ import { clusterHits, suggestTheta, DEFAULT_PARAMS } from './clustering.js';
 import { ATLAS_DEFAULT_THETA, ATLAS_DEFAULT_MATCH_MODE, ATLAS_DEFAULT_CLUSTERING } from './atlas_cluster_defaults.js';
 import { encodeRecipeToken, decodeRecipeToken, recipePid, retrievalFromSearchBody, RecipeError } from './locus_recipe.js';
 import PlaceList from './atlasPlaceList.js';
+import { initPeriodPicker } from './atlasPeriod.js';
 import { setWebTemplates, renderAttestControl, isBetaUser, LOCUS_PAGE_URL, LOCUS_TOKEN_PARAM, renderLocationProvenance } from './gazetteerInteraction.js';
 import { idbGet, idbPut, loadAatVocab, aatVocabLoadError } from './aatVocab.js';
 import { variantLabels } from './toponyms.js';
@@ -71,6 +72,10 @@ let temporalLocked = false;
 let temporalSpanBeforeLock = 1000;
 const TEMPORAL_MIN = -2000;
 const TEMPORAL_MAX = 2100;
+// place#366: the window was filled from a PeriodO period. Its true years may lie
+// outside the slider's range; any manual change to the window ends this.
+let temporalPeriod = null;
+let periodPicker = null;
 
 /* Default merge sensitivity (θ_query): ATLAS_DEFAULT_THETA, imported from
    atlas_cluster_defaults.js (the one place the Atlas's literal defaults live;
@@ -238,13 +243,14 @@ function fillTemporalSlider() {
     const toSlider = document.getElementById('temporal_to_slider');
     if (!fromSlider || !toSlider) return;
     const range = TEMPORAL_MAX - TEMPORAL_MIN;
-    const fromPct = ((temporalFrom - TEMPORAL_MIN) / range) * 100;
+    const pct = (year) => Math.max(0, Math.min(100, ((year - TEMPORAL_MIN) / range) * 100));
+    const fromPct = pct(temporalFrom);
     // A locked year is a zero-width window, which would paint no fill at all and
     // leave the track looking inert. Give it a hairline so the year is visible on
     // the timeline (place#234).
     const toPct = temporalLocked
         ? Math.min(100, fromPct + 0.6)
-        : ((temporalTo - TEMPORAL_MIN) / range) * 100;
+        : pct(temporalTo);
     toSlider.style.background = `linear-gradient(to right,
         #b0bec5 0%, #b0bec5 ${fromPct}%,
         #546e7a ${fromPct}%, #546e7a ${toPct}%,
@@ -328,10 +334,60 @@ function syncTemporalSliders() {
     temporalRangeChanged();
 }
 
-function setTemporalLock(locked) {
+// ── PeriodO periods (place#366) ──
+
+const clampYear = (y) => Math.max(TEMPORAL_MIN, Math.min(TEMPORAL_MAX, y));
+
+/** End period mode before a manual change: drop the chip and bring the window
+ *  back within the slider. Leaves the inputs alone, since a dragged handle
+ *  already holds the user's new value. */
+function leaveTemporalPeriod() {
+    if (!temporalPeriod) return;
+    temporalPeriod = null;
+    temporalFrom = clampYear(temporalFrom);
+    temporalTo = clampYear(temporalTo);
+    periodPicker?.clear();
+}
+
+function showTemporalLockState() {
     const btn = document.getElementById('temporal_lock_btn');
+    if (btn) {
+        btn.classList.toggle('active', temporalLocked);
+        btn.setAttribute('aria-pressed', String(temporalLocked));
+    }
+    document.getElementById('temporal_control')?.classList.toggle('temporal-locked', temporalLocked);
+}
+
+/** Fill the window from a period. A side the record leaves open takes the
+ *  slider's end. */
+function applyTemporalPeriod(period) {
+    temporalLocked = false;
+    showTemporalLockState();
+    temporalPeriod = period;
+    let from = Number.isFinite(period.start) ? period.start : Math.min(TEMPORAL_MIN, period.stop);
+    let to = Number.isFinite(period.stop) ? period.stop : Math.max(TEMPORAL_MAX, period.start);
+    if (from > to) [from, to] = [to, from];
+    temporalFrom = from;
+    temporalTo = to;
+    syncTemporalSliders();
+    // A period with the filter Off would do nothing visible; a mode already chosen is kept.
+    if (temporalMode === 'off') {
+        document.querySelector('#temporal_control .temporal-mode-toggle .btn[data-temporal-mode="possibly"]')?.click();
+    } else {
+        applyTemporalLive();
+    }
+}
+
+function removeTemporalPeriod() {
+    leaveTemporalPeriod();
+    syncTemporalSliders();
+    applyTemporalLive();
+}
+
+function setTemporalLock(locked) {
     if (locked === temporalLocked) return;
     if (locked) {
+        leaveTemporalPeriod();
         // Lock to the middle of what the user was already looking at, so the map
         // does not jump to an unrelated period on the way in.
         temporalSpanBeforeLock = Math.max(0, temporalTo - temporalFrom);
@@ -347,11 +403,7 @@ function setTemporalLock(locked) {
         temporalTo = Math.min(TEMPORAL_MAX, Math.round(centre + half));
         syncTemporalSliders();
     }
-    if (btn) {
-        btn.classList.toggle('active', temporalLocked);
-        btn.setAttribute('aria-pressed', String(temporalLocked));
-    }
-    document.getElementById('temporal_control')?.classList.toggle('temporal-locked', temporalLocked);
+    showTemporalLockState();
     applyTemporalLive();
 }
 
@@ -507,6 +559,7 @@ function wireTemporalControl() {
     if (!fromSlider || !toSlider) return;
 
     fromSlider.addEventListener('input', () => {
+        leaveTemporalPeriod();
         if (temporalLocked) {
             // Locked: either handle drags the single year (place#234).
             setTemporalYear(parseInt(fromSlider.value));
@@ -525,6 +578,7 @@ function wireTemporalControl() {
     });
 
     toSlider.addEventListener('input', () => {
+        leaveTemporalPeriod();
         if (temporalLocked) {
             setTemporalYear(parseInt(toSlider.value));
             applyTemporalLive();
@@ -580,6 +634,7 @@ function wireTemporalControl() {
     if (wrap && band) {
         let dragging = false, startX = 0, startFrom = 0, span = 0;
         band.addEventListener('pointerdown', (e) => {
+            if (temporalPeriod) removeTemporalPeriod();
             dragging = true;
             startX = e.clientX;
             startFrom = temporalFrom;
@@ -620,11 +675,15 @@ function wireTemporalControl() {
         band.addEventListener('pointercancel', endDrag);
     }
 
+    periodPicker = initPeriodPicker({ onPick: applyTemporalPeriod, onRemove: removeTemporalPeriod });
+
     // Initial fill
     fillTemporalSlider();
 }
 
 function resetTemporalControl() {
+    temporalPeriod = null;
+    periodPicker?.clear();
     temporalFrom = 800;
     temporalTo = 1800;
     temporalMode = 'off';

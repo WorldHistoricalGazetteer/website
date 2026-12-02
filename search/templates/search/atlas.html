@@ -199,6 +199,23 @@
                     <i class="fas fa-thumbtack"></i>
                 </button>
             </div>
+            {# place#366: fill the window from a PeriodO period. Beta only: the search #}
+            {# goes through the gateway, which answers anonymous callers with nothing. #}
+            {% if request.user.is_authenticated and request.user.can_access_beta %}
+            <div id="temporal_period_row" class="temporal-period-row">
+                <button type="button" id="temporal_period_btn" class="temporal-period-btn"
+                        aria-expanded="false" aria-controls="temporal_period_panel">
+                    <i class="fas fa-hourglass-half me-1"></i>Period
+                </button>
+                <span id="temporal_period_chip" class="temporal-period-chip" hidden></span>
+                <div id="temporal_period_panel" class="temporal-period-panel" hidden>
+                    <label for="temporal_period_input" class="visually-hidden">Search PeriodO periods by name</label>
+                    <input type="search" id="temporal_period_input" class="form-control form-control-sm"
+                           placeholder="Search PeriodO, e.g. Ming or Bronze Age" autocomplete="off">
+                    <div id="temporal_period_results" class="temporal-period-results" aria-live="polite"></div>
+                </div>
+            </div>
+            {% endif %}
             <div class="temporal-slider-wrap">
                 <input type="range" class="temporal-from" id="temporal_from_slider"
                        min="-2000" max="2100" value="800">

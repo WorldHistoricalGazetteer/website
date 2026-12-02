@@ -593,6 +593,74 @@ body.atlas-tooltips-off .tooltip:not(.tt-advisory) { display: none !important; }
     text-align: center;
 }
 
+/* PeriodO period picker (place#366). Usable with the filter Off, so it is not
+   in the greyed-out list below. */
+.temporal-period-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+    min-width: 0;
+}
+.temporal-period-btn {
+    flex-shrink: 0;
+    font-size: 0.68rem;
+    line-height: 1;
+    padding: 3px 7px;
+    border: 1px solid #b0bec5;
+    border-radius: 3px;
+    color: #546e7a;
+    background: #eceff1;
+    cursor: pointer;
+}
+.temporal-period-btn:hover { background: #cfd8dc; }
+.temporal-period-chip {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    font-size: 0.7rem;
+    color: #37474f;
+    border: 1px solid var(--atlas-time);
+    border-radius: 10px;
+    padding: 0 4px 0 8px;
+}
+.temporal-period-chip[hidden] { display: none; }
+.temporal-period-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.temporal-period-remove { border: 0; background: none; padding: 0 3px; color: #546e7a; font-size: 0.9rem; line-height: 1.2; }
+.temporal-period-panel {
+    position: absolute;
+    top: 100%;
+    left: -6px;
+    right: -6px;
+    margin-top: 3px;
+    padding: 6px;
+    background: #fff;
+    border: 1px solid #b0bec5;
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+.temporal-period-results { max-height: min(20rem, 45vh); overflow-y: auto; }
+.temporal-period-hit {
+    display: block;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    border-bottom: 1px solid #eceff1;
+    background: none;
+    padding: 4px 6px;
+    font-size: 0.75rem;
+    color: #263238;
+}
+.temporal-period-hit:hover:not(:disabled), .temporal-period-hit:focus-visible { background: #eceff1; }
+.temporal-period-hit:disabled { opacity: 0.5; }
+.temporal-period-label { display: block; overflow-wrap: anywhere; }
+.temporal-period-meta, .temporal-period-note { display: block; font-size: 0.68rem; color: #607d8b; }
+.temporal-period-note { padding: 4px 6px; }
+/* Lift the whole control above its neighbours while the list is open. */
+#temporal_control.temporal-period-open { z-index: 20 !important; }
+
 /* Dual-range slider container */
 .temporal-slider-wrap {
     position: relative;
