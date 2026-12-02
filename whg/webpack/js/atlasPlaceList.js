@@ -27,6 +27,7 @@
 // switcher; they are injected via configure() to avoid a circular import.
 
 import heroMap from './heroMap';
+import { yearLabel } from './years.js';
 // eslint-disable-next-line no-unused-vars — reserved for future per-language titles
 import { getPreferredLanguage } from './languages.js';
 import { variantLabels, variantsHtml } from './toponyms.js';
@@ -60,8 +61,7 @@ function esc(s) {
 // temporal chips (atlas.js formatRange/formatYear): a single year, or a
 // dash-joined span, with BCE marked. '' when the hit carries no dates.
 function formatYear(y) {
-    if (y == null) return '';
-    return y < 0 ? `${-y} BCE` : `${y}`;
+    return yearLabel(y);
 }
 function formatRange(tr) {
     if (!Array.isArray(tr) || tr.length !== 2) return '';

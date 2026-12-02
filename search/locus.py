@@ -37,6 +37,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from utils.years import year_label
 from places.locus_recipe import (RecipeError, decode_recipe_token, encode_recipe_token,
                                  parse_recipe, retrieval_from_search_body)
 
@@ -261,8 +262,7 @@ def _vertex_count(geometry: dict) -> int:
 def _year(y) -> str:
     if y is None:
         return "…"
-    y = int(y)
-    return f"{-y} BCE" if y < 0 else str(y)
+    return year_label(y)
 
 
 def describe_recipe(recipe: dict) -> dict:

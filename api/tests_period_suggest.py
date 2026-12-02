@@ -29,7 +29,8 @@ class PeriodSuggestYearsTests(SimpleTestCase):
     def test_record_years_beat_a_misleading_label(self):
         got, _ = self._get(
             [_hit('a', 'Bronze Age Britain (ca. 2500 - ca. 800 BC/BCE)')],
-            {'return_value': {'place:po:a': _bounds(-2500, -800)}})
+            {'return_value': {'place:po:a': _bounds(-2499, -799)}})
+        # PeriodO numbers years astronomically (-2499 is 2500 BC); the answer does not.
         self.assertEqual(got['place:po:a'], (-2500, -800))
 
     def test_the_whole_shortlist_is_asked_for_in_one_call(self):
@@ -50,3 +51,18 @@ class PeriodSuggestYearsTests(SimpleTestCase):
             [_hit('a', 'Odd (800 BC - AD 43)')],
             {'return_value': {'place:po:a': {'whg:temporal_objects': [{'str': '{"begin": 900}'}]}}})
         self.assertEqual(got['place:po:a'], (900, None))
+
+    def test_year_zero_and_geological_record_years(self):
+        got, _ = self._get([_hit('a', 'A'), _hit('b', 'B')], {'return_value': {
+            'place:po:a': _bounds(-29, 0), 'place:po:b': _bounds(-201300000, -145000000)}})
+        self.assertEqual(got['place:po:a'], (-30, -1))
+        self.assertEqual(got['place:po:b'], (-201300001, -145000001))
+
+    def test_the_asked_window_reaches_the_gateway_in_periodo_numbering(self):
+        request = RequestFactory().get('/reconcile/periods/suggest', {'q': 'x', 'start': '-500', 'end': '200'})
+        with patch('api.reconcile.crc_reconcile_search', return_value=[]) as search, \
+                patch.object(PeriodSuggestView, 'authentication_classes', []), \
+                patch.object(PeriodSuggestView, 'throttle_classes', []):
+            PeriodSuggestView.as_view()(request)
+        raw = search.call_args.args[0]['raw']
+        self.assertEqual((raw['start'], raw['end']), (-499, 200))

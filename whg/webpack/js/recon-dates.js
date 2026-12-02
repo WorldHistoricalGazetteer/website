@@ -11,8 +11,15 @@
 // before/to and a dangling "Y-"); and reversed-range normalisation.
 // NOT handled (future): regnal years (8 Henry VI), feast-day / Michaelmas customs-year dating,
 // two-digit-year century inference.
+//
+// YEAR NUMBERING (place#369). Everything returned is ASTRONOMICAL, as ISO 8601 and LPF require:
+// year 0 is 1 BCE, so "500 BC" gives -0499 (as the calendar conversions already did). A bare
+// signed number is read by `opts.numbering`: 'historical' (default; -500 = 500 BC, which is what
+// LP-TSV specifies and what people type) or 'iso' (the value is already ISO 8601, e.g. from an
+// LPF import, and is passed through). Consumers wanting historical years convert (years.js).
 
 import { parseGlobalCalendar } from './recon-calendars.js';
+import { isoYear, toAstronomical } from './years.js';
 
 const MONTHS = {
   jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12,
@@ -26,8 +33,7 @@ function iso(y, m, d) { return `${y < 0 ? '-' : ''}${pad(y, 4)}-${pad(m, 2)}-${p
 function isoNum(s) {
   const neg = s[0] === '-';
   const [y, m, d] = (neg ? s.slice(1) : s).split('-').map(Number);
-  const v = y * 10000 + m * 100 + d;
-  return neg ? -v : v;
+  return (neg ? -y : y) * 10000 + m * 100 + d;   // months and days run forwards in BCE years too
 }
 
 // ── Calendrical extensions: regnal years, feast days, Julian/Gregorian ───────
@@ -209,7 +215,7 @@ function parseFeast(s) {
   return null;
 }
 
-// Parse a single (non-range) date token → { y, m, d, gran, ambiguous } | null. y is era-signed.
+// Parse a single (non-range) date token → { y, m, d, gran, ambiguous } | null. y is astronomical.
 function parseSingle(raw, opts) {
   {
     const rg = parseRegnal(String(raw).trim()); if (rg) return rg;
@@ -219,26 +225,25 @@ function parseSingle(raw, opts) {
   if (!s) return null;
   let ambiguous = false;
 
-  // Era: BCE/BC → negative; CE/AD → positive; both space-optional and either side.
-  let sign = 1;
-  if (/\b(bce|bc)\b/i.test(s) || /\d\s*(bce|bc)\b/i.test(s)) sign = -1;
+  // Era: BCE/BC → before; CE/AD → positive; both space-optional and either side.
+  const bc = /\b(bce|bc)\b/i.test(s) || /\d\s*(bce|bc)\b/i.test(s);
   // Strip era, whether glued to the digits ("200BCE") or standalone ("500 CE", "AD 500").
   s = s.replace(/(\d)\s*(bce|bc|ce|ad)\b/ig, '$1').replace(/\b(bce|bc|ce|ad)\b/ig, ' ').replace(/\s+/g, ' ').trim();
-  // A leading minus directly on the year also means BCE.
-  const applyEra = (y) => (sign < 0 ? -Math.abs(y) : (y < 0 ? y : y));
+  // N BC is astronomical 1 − N. A signed number is read in the caller's numbering.
+  const applyEra = (y) => (bc ? 1 - Math.abs(y) : (opts.numbering === 'iso' ? y : toAstronomical(y)));
 
   let m;
 
-  // Century, e.g. "15th century"
+  // Century, e.g. "15th century" (1400–1499) or "5th century BC" (500 to 401 BC)
   if ((m = s.match(/^(\d{1,2})\s*(?:st|nd|rd|th)?\s*century$/i))) {
     const c = parseInt(m[1], 10);
-    return { y: applyEra((c - 1) * 100), m: null, d: null, gran: 'century', ambiguous };
+    const first = bc ? 1 - c * 100 : (c - 1) * 100;
+    return { y: first, endY: first + 99, m: null, d: null, gran: 'century', ambiguous };
   }
 
-  // ISO: Y, Y-M, Y-M-D (year may be negative)
-  if ((m = s.match(/^(-?\d{1,4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/))) {
-    const y0 = parseInt(m[1], 10);
-    const y = sign < 0 ? -Math.abs(y0) : y0;
+  // ISO: Y, Y-M, Y-M-D (year may be negative; five or more digits only when negative, as in LPF)
+  if ((m = s.match(/^(-\d{5,11}|-?\d{1,4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/))) {
+    const y = applyEra(parseInt(m[1], 10));
     if (m[3] != null) return { y, m: +m[2], d: +m[3], gran: 'day', ambiguous };
     if (m[2] != null) return { y, m: +m[2], d: null, gran: 'month', ambiguous };
     return { y, m: null, d: null, gran: 'year', ambiguous };
@@ -262,7 +267,7 @@ function parseSingle(raw, opts) {
       order = 'ambiguous'; ambiguous = a <= 12 && b <= 12;
       if (opts.locale === 'us') { mon = a; day = b; } else { day = a; mon = b; }
     }
-    if (mon < 1 || mon > 12 || day < 1 || day > daysInMonth(Math.abs(y) || 4, mon)) return null;
+    if (mon < 1 || mon > 12 || day < 1 || day > daysInMonth(y, mon)) return null;
     return { y, m: mon, d: day, gran: 'day', ambiguous, order };
   }
 
@@ -294,7 +299,7 @@ const startOf = (p) => p.startISO ? p.startISO
 const endOf = (p) => p.endISO ? p.endISO
   : p.gran === 'day' ? iso(p.y, p.m, p.d)
   : p.gran === 'month' ? iso(p.y, p.m, daysInMonth(p.y, p.m))
-  : p.gran === 'century' ? iso(p.y + 99, 12, 31)
+  : p.gran === 'century' ? iso(p.endY, 12, 31)
   : iso(p.y, 12, 31);
 
 function splitRange(s) {
@@ -304,14 +309,17 @@ function splitRange(s) {
   if ((m = s.match(/^(-?\d{1,4}-\d{1,2}-\d{1,2})\s*-\s*(-?\d{1,4}-\d{1,2}-\d{1,2})$/))) return [m[1], m[2]]; // ISO collision
   if ((m = s.match(/^(-?\d{3,4})\s*-\s*(-?\d{3,4})$/))) return [m[1], m[2]];   // Y-Y (both full years; avoids eating ISO "YYYY-MM")
   if ((m = s.split(/\s+-\s+/)).length === 2) return m;               // spaced hyphen
-  if ((m = s.match(/^(\d{3,4})\/(\d{3,4})$/))) return [m[1], m[2]];  // Y/Y
+  // Y/Y, and the ISO 8601 interval an LPF import makes ("-0499/-0400", "1400-01-01/1500-12-31")
+  const edge = '(-\\d{5,11}|-?\\d{3,4}(?:-\\d{2}(?:-\\d{2})?)?)';
+  if ((m = s.match(new RegExp(`^${edge}/${edge}$`)))) return [m[1], m[2]];
   return null;
 }
 
-// Main entry. Returns { startISO, endISO, startYear, endYear, granularity, approximate,
+// Main entry. opts: { locale: 'uk'|'us', numbering: 'historical'|'iso' }. Returns { startISO, endISO, startYear, endYear, granularity, approximate,
 // openStart, openEnd, ambiguous, reversed } | null.
 export function parseDate(input, opts = {}) {
   const locale = opts.locale === 'us' ? 'us' : 'uk';
+  const numbering = opts.numbering === 'iso' ? 'iso' : 'historical';
   let s = String(input == null ? '' : input).trim().replace(/\s+/g, ' ');
   if (!s) return null;
 
@@ -325,7 +333,6 @@ export function parseDate(input, opts = {}) {
   // Non-Western / global calendars (marker-gated: AH, BE, Śaka, an VIII, 民國, Anno Mundi, …).
   const gc = parseGlobalCalendar(s);
   if (gc) {
-    const isoYear = (t) => (t ? parseInt(t, 10) : null);
     return {
       startISO: gc.startISO, endISO: gc.endISO, startYear: isoYear(gc.startISO), endYear: isoYear(gc.endISO),
       granularity: gc.gran, calendar: gc.system, approximate, openStart: false, openEnd: false, ambiguous: false, reversed: false,
@@ -335,31 +342,31 @@ export function parseDate(input, opts = {}) {
   // Open-ended
   let mm;
   if ((mm = s.match(/^(?:from|after)\s+(.+)$/i))) {
-    const p = parseSingle(stripCirca(mm[1]), { locale }); if (!p) return null;
+    const p = parseSingle(stripCirca(mm[1]), { locale, numbering }); if (!p) return null;
     return { startISO: startOf(p), endISO: null, startYear: p.y, endYear: null, granularity: p.gran, approximate, openStart: false, openEnd: true, ambiguous: p.ambiguous, reversed: false };
   }
   if ((mm = s.match(/^(?:before|to|until)\s+(.+)$/i))) {
-    const p = parseSingle(stripCirca(mm[1]), { locale }); if (!p) return null;
+    const p = parseSingle(stripCirca(mm[1]), { locale, numbering }); if (!p) return null;
     return { startISO: null, endISO: endOf(p), startYear: null, endYear: p.y, granularity: p.gran, approximate, openStart: true, openEnd: false, ambiguous: p.ambiguous, reversed: false };
   }
-  if ((mm = s.match(/^(.+?)\s*-\s*$/)) && !/\s/.test(mm[1]) && parseSingle(mm[1], { locale })) { // dangling "1420-"
-    const p = parseSingle(mm[1], { locale });
+  if ((mm = s.match(/^(.+?)\s*-\s*$/)) && !/\s/.test(mm[1]) && parseSingle(mm[1], { locale, numbering })) { // dangling "1420-"
+    const p = parseSingle(mm[1], { locale, numbering });
     return { startISO: startOf(p), endISO: null, startYear: p.y, endYear: null, granularity: p.gran, approximate, openStart: false, openEnd: true, ambiguous: p.ambiguous, reversed: false };
   }
 
   // Range
   const parts = splitRange(s);
   if (parts) {
-    let a = parseSingle(stripCirca(parts[0]), { locale });
-    let b = parseSingle(stripCirca(parts[1]), { locale });
+    let a = parseSingle(stripCirca(parts[0]), { locale, numbering });
+    let b = parseSingle(stripCirca(parts[1]), { locale, numbering });
     if (!a || !b) return null;
     // Range-internal locale consistency: if one numeric part is unambiguous (dd/mm or mm/dd),
     // re-parse the other ambiguous part with the same order — a range uses one convention.
     const firm = (a.order === 'us' || a.order === 'uk') ? a.order
       : (b.order === 'us' || b.order === 'uk') ? b.order : null;
     if (firm) {
-      if (a.order === 'ambiguous') a = parseSingle(stripCirca(parts[0]), { locale: firm });
-      if (b.order === 'ambiguous') b = parseSingle(stripCirca(parts[1]), { locale: firm });
+      if (a.order === 'ambiguous') a = parseSingle(stripCirca(parts[0]), { locale: firm, numbering });
+      if (b.order === 'ambiguous') b = parseSingle(stripCirca(parts[1]), { locale: firm, numbering });
     }
     let s1 = startOf(a), e2 = endOf(b), y1 = a.y, y2 = b.y, reversed = false;
     if (isoNum(s1) > isoNum(e2)) { // reversed → normalise to start ≤ end (numeric, BCE-safe)
@@ -369,7 +376,7 @@ export function parseDate(input, opts = {}) {
   }
 
   // Single
-  const p = parseSingle(s, { locale });
+  const p = parseSingle(s, { locale, numbering });
   if (!p) return null;
-  return { startISO: startOf(p), endISO: endOf(p), startYear: p.y, endYear: p.y, granularity: p.gran, approximate, openStart: false, openEnd: false, ambiguous: p.ambiguous, reversed: false };
+  return { startISO: startOf(p), endISO: endOf(p), startYear: p.y, endYear: p.endY ?? p.y, granularity: p.gran, approximate, openStart: false, openEnd: false, ambiguous: p.ambiguous, reversed: false };
 }

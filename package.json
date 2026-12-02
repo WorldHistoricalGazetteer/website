@@ -11,6 +11,7 @@
     "audit:licenses": "node scripts/audit-js-licenses.js",
     "test:wikipedia-slug": "node scripts/check-wikipedia-slug.mjs",
     "test:myd": "node scripts/check-myd-contracts.js",
+    "test:dates": "node scripts/check-dates.mjs",
     "test:symphonym": "node scripts/check-symphonym-tokeniser.mjs",
     "test:locus-recipe": "node scripts/check-locus-recipe.mjs",
     "test:cluster-parity": "node --no-warnings scripts/check-cluster-parity.mjs"

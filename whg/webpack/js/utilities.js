@@ -1,3 +1,4 @@
+import { yearLabel } from './years';
 import {setTooltipText} from './tooltipHygiene';
 import {lch} from 'd3-color';
 
@@ -672,13 +673,13 @@ export function initSimpleTypeahead(selector, {
     });
 }
 
-// Temporal formatting: negative years → BCE. Returns '' for a null/absent year.
+// Temporal formatting: a historical signed year (-500 = 500 BCE; see years.js),
+// digits grouped for geological years. Returns '' for a null/absent year.
 // Lives here rather than in atlas.js so the Regions panel can word a date-window
 // message with the same formatting the temporal controls use (place#234) —
 // layerSourcesPalette cannot import from atlas.js, which imports it.
 export function formatYear(y) {
-	if (y == null) return '';
-	return y < 0 ? `${-y} BCE` : `${y}`;
+	return yearLabel(y);
 }
 
 // A date window for display. Collapses to a single year when the two ends are

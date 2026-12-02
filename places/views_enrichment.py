@@ -358,6 +358,7 @@ def atlas_locus_gloss(request):
 # gloss and environment, nothing here is public. Wikidata is sent one rounded coordinate and a radius, computed from
 # the members an anonymous visitor could see (``offsite_members``), as for EDOPS; nothing else,
 # except that a Locus page's search also carries the recipe's date window (years, as integers).
+# Nearby on Wikipedia sends the window nowhere: it looks up the found articles' dates and filters here.
 WIKIDATA_RATE = "30/min"
 
 
@@ -420,9 +421,9 @@ def atlas_locus_wikidata(request, kind):
     except (TypeError, ValueError, AttributeError):
         langs = None
     circle = wdr.circle_for_members(offsite_members(members))
-    if kind == wdr.NEARBY:          # a coordinate search of Wikipedia: no date filter exists
-        return JsonResponse(wdr.fetch_nearby(circle, wdr.parse_langs(langs)))
     window, err = _posted_window(request)
     if err:
         return err
+    if kind == wdr.NEARBY:          # coordinates go to Wikipedia; the window is applied here (place#370)
+        return JsonResponse(wdr.fetch_nearby(circle, wdr.parse_langs(langs), window=window))
     return JsonResponse(wdr.fetch_related(kind, circle, wdr.parse_langs(langs), window=window))

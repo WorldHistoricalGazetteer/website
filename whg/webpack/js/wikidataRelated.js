@@ -21,6 +21,7 @@
 //
 // Readiness for tests: window.__whgWikidata = {kind: 'idle'|'loading'|'ready'|'error', fetches}.
 
+import { yearLabel } from './years.js';
 import '../css/wikidataRelated.css';
 import { getPreferredLanguage } from './languages.js';
 
@@ -62,11 +63,6 @@ function safeUrl(u) {
     return typeof u === 'string' && /^https:\/\/([a-z.]+\.)?(wikidata|wikipedia)\.org\//.test(u) ? u : null;
 }
 
-function year(y) {
-    if (y == null) return '';
-    return y < 0 ? `${-y} BCE` : String(y);
-}
-
 export function wikidataButtonsHTML(cls = '') {
     return Object.entries(KINDS).map(([kind, k]) => (
         `<button type="button" class="btn btn-link btn-sm wd-open ${esc(cls)}" data-wd-kind="${kind}" `
@@ -77,18 +73,18 @@ export function wikidataButtonsHTML(cls = '') {
 function dates(kind, it) {
     if (kind === 'people') {
         const bits = [];
-        if (it.start != null) bits.push(`b. ${year(it.start)}`);
-        if (it.end != null) bits.push(`d. ${year(it.end)}`);
+        if (it.start != null) bits.push(`b. ${yearLabel(it.start)}`);
+        if (it.end != null) bits.push(`d. ${yearLabel(it.end)}`);
         return bits.join(' · ');
     }
     if (kind === 'events') {
         if (it.start == null) return '';
-        return it.end != null && it.end !== it.start ? `${year(it.start)}–${year(it.end)}` : year(it.start);
+        return it.end != null && it.end !== it.start ? `${yearLabel(it.start)}–${yearLabel(it.end)}` : yearLabel(it.start);
     }
     // archaeology: years come back only when the search was filtered by date
     const bits = [];
-    if (it.start != null) bits.push(`from ${year(it.start)}`);
-    if (it.end != null) bits.push(`until ${year(it.end)}`);
+    if (it.start != null) bits.push(`from ${yearLabel(it.start)}`);
+    if (it.end != null) bits.push(`until ${yearLabel(it.end)}`);
     return bits.join(' · ');
 }
 
@@ -283,23 +279,49 @@ export function bindWikidataButtons(scopeEl, fetchKind) {
 // ── Nearby Wikipedia articles (the Elsewhere panel) ───────────────────────────────────────────
 // A "Nearby on Wikipedia" block inside the Elsewhere card: Wikipedia's own coordinate search
 // around the same circle, summaries included. Asked only on click, like the buttons.
-// mountNearby(slotEl, fetchNearby, {undatedSearch}) -> {setAvailable(bool, why)};
-// fetchNearby(langs) -> Promise<{ok,status,data}>. undatedSearch: the page's recipe has a date
-// window, which a coordinate search cannot apply, and the block says so.
+// mountNearby(slotEl, fetchNearby, {datedSearch}) -> {setAvailable(bool, why)};
+// fetchNearby(langs) -> Promise<{ok,status,data}>. datedSearch: the page's recipe has a date
+// window; the server filters the articles by their Wikidata dates (place#370) and the block says
+// what was filtered (data.date_filter, data.filter).
 const NEARBY_WORDS = {
     no_location: 'None of the records here has a location, so there is no area to search. Nothing was looked up.',
     timeout: 'Wikipedia took too long to answer. That is not the same as "none found". You can try again.',
     busy: 'Wikipedia asked us to slow down just now. Try again in a minute. This is not "none found".',
     unavailable: 'Wikipedia could not be reached. This is not "none found". You can try again.',
 };
+const NEARBY_DATE_WORDS = 'The dates of the nearby articles could not be checked: Wikidata did not answer. '
+    + 'This is not "none found". You can try again.';
 
-export function mountNearby(slotEl, fetchNearby, { undatedSearch = false } = {}) {
+// "Checked 100 articles; 12 pass. Left out: 60 with no date, 28 outside the window."
+function filterCounts(data) {
+    const f = data.filter;
+    if (!f) return '';
+    const n = (k) => `${k} article${k === 1 ? '' : 's'}`;
+    const kept = !!(data.window && data.window.undated);
+    const out = [];
+    if (!kept && f.undated) out.push(`${f.undated} with no date`);
+    if (f.outside) out.push(`${f.outside} outside the window`);
+    return `Checked ${n(f.checked)}; ${f.passed} ${f.passed === 1 ? 'is' : 'are'} kept`
+        + (kept && f.undated ? ` (${f.undated} of them with no date)` : '') + '.'
+        + (out.length ? ` Left out: ${out.join(', ')}.` : '')
+        + (f.passed > (data.items || []).length ? ` The nearest ${(data.items || []).length} are shown, dated ones first.` : '')
+        + (f.pool_cut ? ' Only the articles nearest the centre were checked, so there may be others farther out.' : '');
+}
+
+function nearbyDates(it) {
+    if (it.dated === false) return 'no date in Wikidata';
+    if (it.start == null && it.end == null) return '';
+    if (it.start === it.end) return yearLabel(it.start);
+    return `${it.start == null ? '…' : yearLabel(it.start)}–${it.end == null ? '…' : yearLabel(it.end)}`;
+}
+
+export function mountNearby(slotEl, fetchNearby, { datedSearch = false } = {}) {
     if (!slotEl || typeof fetchNearby !== 'function') return null;
     slotEl.innerHTML = '<h3 class="rs-card-subtitle"><i class="fa-brands fa-wikipedia-w rs-icon" aria-hidden="true"></i>Nearby on Wikipedia</h3>'
         + '<p class="small rs-muted mb-1">Articles Wikipedia places in the same area. Nothing is looked up until you ask, '
-        + 'and then only a rounded location and a radius are sent.</p>'
-        + (undatedSearch ? '<p class="small rs-muted mb-1 wd-nearby-undated">Not filtered by date: the recipe\'s date '
-            + 'window does not apply here, so these may be from any period.</p>' : '')
+        + 'and then only a rounded location and a radius are sent to Wikipedia.</p>'
+        + (datedSearch ? '<p class="small rs-muted mb-1 wd-nearby-dated">Filtered by the recipe\'s date window, using '
+            + 'dates from Wikidata: the articles found are looked up there.</p>' : '')
         + '<button type="button" class="btn btn-sm btn-outline-secondary wd-nearby-show" aria-expanded="false">Show nearby articles</button>'
         + '<div class="wd-nearby-body mt-2" aria-live="polite"></div>';
     const button = slotEl.querySelector('.wd-nearby-show');
@@ -311,8 +333,10 @@ export function mountNearby(slotEl, fetchNearby, { undatedSearch = false } = {})
 
     function paint(data) {
         const items = data.items || [];
+        const note = data.date_filter ? `<p class="wd-datefilter small">${esc(data.date_filter)}</p>` : '';
         if (data.status !== 'ok') {
-            body.innerHTML = `<p class="wd-status wd-status-warn small mb-1">${esc(NEARBY_WORDS[data.status] || 'The answer could not be read.')}</p>`;
+            const why = data.failed_step === 'dates' ? NEARBY_DATE_WORDS : (NEARBY_WORDS[data.status] || 'The answer could not be read.');
+            body.innerHTML = `${note}<p class="wd-status wd-status-warn small mb-1">${esc(why)}</p>`;
             state.nearby = 'error';
             button.textContent = 'Try again';
             return;
@@ -320,22 +344,30 @@ export function mountNearby(slotEl, fetchNearby, { undatedSearch = false } = {})
         done = true;
         button.hidden = true;
         state.nearby = 'ready';
+        const counts = filterCounts(data);
+        const partial = data.partial
+            ? '<p class="wd-status wd-status-warn small mb-1">Part of the search did not answer, so this list may be incomplete.</p>' : '';
+        const tally = counts ? `<p class="small mb-1 wd-nearby-counts">${esc(counts)}</p>` : '';
         if (!items.length) {
-            body.innerHTML = '<p class="small mb-0">Wikipedia lists no articles with a location in this area. '
-                + 'That means none are recorded there, not that there are none.</p>';
+            body.innerHTML = note + tally + (data.filter && data.filter.checked
+                ? '<p class="small mb-0">None of the articles checked passes the date filter. That means none are '
+                    + 'recorded with such dates, not that there is nothing from that time.</p>'
+                : '<p class="small mb-0">Wikipedia lists no articles with a location in this area. '
+                    + 'That means none are recorded there, not that there are none.</p>');
             return;
         }
         const cut = data.radius_cut ? ` Wikipedia searches at most ${data.radius_km} km, so the area was cut to that.` : '';
-        body.innerHTML = `<ul class="wd-list wd-nearby-list">${items.map((it) => {
+        body.innerHTML = `${note}${tally}${partial}<ul class="wd-list wd-nearby-list">${items.map((it) => {
             const url = safeUrl(it.url);
             return `<li class="wd-item"><div class="wd-item-head"><a href="${esc(url)}" target="_blank" rel="noopener noreferrer" `
                 + `class="wd-label" lang="${esc(it.lang)}">${esc(it.title)}</a>`
                 + (it.dist_km != null ? `<span class="wd-dates">${esc(it.dist_km)} km</span>` : '')
+                + (data.window && nearbyDates(it) ? `<span class="wd-dates">${esc(nearbyDates(it))}</span>` : '')
                 + (it.lang !== 'en' ? `<span class="wd-role">${esc(it.lang)}</span>` : '') + '</div>'
                 + (it.extract ? `<div class="wd-extract">${esc(it.extract)}${/[.!?…。]$/.test(it.extract) ? '' : '…'}</div>` : '')
                 + '</li>';
         }).join('')}</ul>`
-            + `<p class="small text-muted mt-2 mb-0">Nearest first, within ${esc(data.radius_km)} km of the records.${esc(cut)} `
+            + `<p class="small text-muted mt-2 mb-0">${data.window && data.window.undated ? 'Dated matches first, then nearest' : 'Nearest first'}, within ${esc(data.radius_km)} km of the records.${esc(cut)} `
             + 'Summaries from Wikipedia (CC BY-SA 4.0); follow a link for the full article and its authors.</p>';
     }
 

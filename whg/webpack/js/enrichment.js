@@ -50,6 +50,7 @@
 // environment the same, 'idle' until the button is clicked; environmentFetches counts
 // fetchEnvironment() calls (a reopen must not add one).
 
+import { yearLabel } from './years.js';
 import '../css/recordShell.css';
 import '../css/enrichment.css';
 import { edopsIconHTML } from './edopsIcon.js';
@@ -68,8 +69,7 @@ function esc(s) {
 }
 
 function yearText(y) {
-    if (y == null) return '…';
-    return y < 0 ? `${-y} BCE` : String(y);
+    return y == null ? '…' : yearLabel(y);
 }
 
 function spanText(s) {
@@ -149,7 +149,7 @@ export function locusFetchers(members, { temporal = null } = {}) {
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRFToken': window.csrfToken || '' },
     });
     const wikidata = (kind, langs = []) => getJSON(`/atlas/locus/wikidata/${encodeURIComponent(kind)}/`, {
-        method: 'POST', body: JSON.stringify({ members: slim, langs, ...(kind === 'nearby' ? {} : dated) }),
+        method: 'POST', body: JSON.stringify({ members: slim, langs, ...dated }),
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRFToken': window.csrfToken || '' },
     });
     return { gloss: post('/atlas/locus/gloss/', dated), environment: post('/atlas/locus/environment/'), wikidata, cap };

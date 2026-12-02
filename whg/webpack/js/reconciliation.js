@@ -8,6 +8,7 @@
 // of the plan). Nothing is uploaded; later phases add the reconciliation queue against WHG's standard
 // /reconcile service, candidate review, enrichment, and selective submission.
 
+import { yearLabel, historicalToIsoYear, isoToHistorical, isoYear, toHistorical } from './years.js';
 import '../css/reconciliation.css';
 import TypeTreeWidget from './typeTreeWidget.js';
 import { loadAatVocab, aatLabel } from './aatVocab.js';
@@ -445,7 +446,7 @@ function fromJSON(data) {
   const notes = [note, lpf.note].filter(Boolean);
   return { columns, rows, total: rows.length, roles, note: notes.join('; '),
            repPoints, repCols, rowTypes: lpf.rowTypes, rowLinks: lpf.rowLinks, rowNames: lpf.rowNames,
-           rowGeomMeta: lpf.rowGeomMeta, citation };
+           rowGeomMeta: lpf.rowGeomMeta, isoDateColumns: lpf.isoDateColumns, citation };
 }
 
 // ── Linked Places import: read the record, not just its properties ───────────────────────────────
@@ -535,7 +536,8 @@ function addLpfColumns(records, columns, rows, roles) {
     return (a && b) ? `${a}/${b}` : (a || b);
   });
   const nWhen = whenCells.filter(Boolean).length;
-  if (push('when', whenCells, 'date')) {
+  const whenColumn = push('when', whenCells, 'date');
+  if (whenColumn) {
     notes.push(`read <strong>${nWhen.toLocaleString()}</strong> date${nWhen === 1 ? '' : 's'} from <code>when</code>`);
   }
   if (spans.some((ts) => ts.length > 1)) {
@@ -568,7 +570,8 @@ function addLpfColumns(records, columns, rows, roles) {
 
   return { rowTypes: nTyped ? rowTypes : null, rowLinks: nLinks ? rowLinks : null,
            rowNames: Object.keys(rowNames).length ? rowNames : null,
-           rowGeomMeta: Object.keys(rowGeomMeta).length ? rowGeomMeta : null, note: notes.join('; ') };
+           rowGeomMeta: Object.keys(rowGeomMeta).length ? rowGeomMeta : null, note: notes.join('; '),
+           isoDateColumns: whenColumn ? [whenColumn] : [] };
 }
 
 // The file's own dataset metadata, so a contributor's citation survives a round trip instead of
@@ -960,6 +963,21 @@ function renderCoordReport(res) {
 }
 
 // ── Date-parsing panel ──────────────────────────────────────────────────────
+// How a date column's signed numbers are numbered (place#369): a column read from an LPF `when`, or
+// one of the ISO columns inserted below, is ISO 8601 (-0499 = 500 BC); anything else is what people
+// and LP-TSV write (-500 = 500 BC).
+function dateParseOpts(idx) {
+  const c = (project && project.columns[idx]) || {};
+  const isoColumn = c.numbering === 'iso' || /^date_(start|end)_iso$/.test(c.name || '');
+  return { locale: 'uk', numbering: isoColumn ? 'iso' : 'historical' };
+}
+// "(500 BCE to 401 BCE)" beside an ISO result, whose BCE years read one less than people expect.
+function bceGloss(r) {
+  const a = toHistorical(isoYear(r.startISO)), b = toHistorical(isoYear(r.endISO));
+  if (!((a != null && a < 0) || (b != null && b < 0))) return '';
+  const side = (y) => (y == null ? '…' : (y < 0 ? yearLabel(y) : `${yearLabel(y)} CE`));
+  return ` <span class="text-muted">(${a === b ? side(a) : `${side(a)} to ${side(b)}`})</span>`;
+}
 // Parse a sample of one date column, so the user can see that their values were understood before
 // they rely on them. Shared by the place-date column and the geometry capture column (place#220).
 function sampleDateColumn(idx) {
@@ -969,11 +987,11 @@ function sampleDateColumn(idx) {
     const v = project.rows[i][idx];
     if (v == null || String(v).trim() === '') continue;
     checked++;
-    const r = Dates.parseDate(v, { locale: 'uk' });
+    const r = Dates.parseDate(v, dateParseOpts(idx));
     if (r) { parsed++; if (!sample) sample = { raw: v, r }; }
   }
   const sh = sample
-    ? `e.g. <code>${truncate(sample.raw, 34)}</code> → <strong>${sample.r.startISO || '…'} … ${sample.r.endISO || '…'}</strong>` +
+    ? `e.g. <code>${truncate(sample.raw, 34)}</code> → <strong>${sample.r.startISO || '…'} … ${sample.r.endISO || '…'}</strong>${bceGloss(sample.r)}` +
       (sample.r.calendar ? ` <span class="badge bg-info text-dark">${truncate(sample.r.calendar, 32)}</span>` : '') +
       (sample.r.approximate ? ' <span class="badge bg-secondary">approx</span>' : '')
     : '<span class="text-warning">no values parsed — check the column</span>';
@@ -1038,7 +1056,7 @@ async function insertIsoDateColumns() {
   project.columns.push({ name: 'date_start_iso', role: 'other' }, { name: 'date_end_iso', role: 'other' });
   project.rows.forEach((r) => {
     const raw = r[idx];
-    const d = (raw != null && String(raw).trim() !== '') ? Dates.parseDate(raw, { locale: 'uk' }) : null;
+    const d = (raw != null && String(raw).trim() !== '') ? Dates.parseDate(raw, dateParseOpts(idx)) : null;
     r.push((d && d.startISO) || '', (d && d.endISO) || '');
   });
   project.showIgnored = true;
@@ -1176,7 +1194,7 @@ async function checkAllDates() {
   for (let i = 0; i < total; i++) {
     const v = project.rows[i][idx];
     if (v == null || String(v).trim() === '') { blank++; continue; }
-    const r = Dates.parseDate(v, { locale: 'uk' });
+    const r = Dates.parseDate(v, dateParseOpts(idx));
     if (r) { valid++; if (r.ambiguous) ambiguous++; }
     else failures.push({ row: i + 1, raw: v });
   }
@@ -2684,7 +2702,9 @@ async function finishImport(parsed, fileName, format) {
     importedAt: new Date().toISOString(),
     // `parsed.roles` lets an importer FORCE a role the header alone can't imply — the geometry columns
     // a GeoJSON import synthesises (place#210) know what they are; a name-sniff would mis-read them.
-    columns: initChain(parsed.columns.map((name) => ({ name, role: (parsed.roles && parsed.roles[name]) || detectRole(name) }))),
+    // `numbering: 'iso'` marks a column read from an LPF `when`: its years are ISO 8601 (place#369)
+    columns: initChain(parsed.columns.map((name) => ({ name, role: (parsed.roles && parsed.roles[name]) || detectRole(name),
+      ...((parsed.isoDateColumns || []).includes(name) ? { numbering: 'iso' } : {}) }))),
     rows: parsed.rows,
     total: parsed.total,
     delimiter: parsed.delimiter || null,
@@ -3113,7 +3133,7 @@ async function buildExportRecords(opts, onProgress) {
     // Parsed ISO start/end for the LPF `when` (always, when a date column exists).
     if (dateIdx >= 0) {
       const raw = project.rows[i][dateIdx];
-      const d = (raw != null && String(raw).trim() !== '') ? Dates.parseDate(raw, { locale: 'uk' }) : null;
+      const d = (raw != null && String(raw).trim() !== '') ? Dates.parseDate(raw, dateParseOpts(dateIdx)) : null;
       whenStart = (d && d.startISO) || '';
       whenEnd = (d && d.endISO) || '';
     }
@@ -3121,7 +3141,7 @@ async function buildExportRecords(opts, onProgress) {
     // about the place — so it is parsed separately and never reaches the reconciliation query.
     if (geomDateIdx >= 0) {
       const raw = project.rows[i][geomDateIdx];
-      const d = (raw != null && String(raw).trim() !== '') ? Dates.parseDate(raw, { locale: 'uk' }) : null;
+      const d = (raw != null && String(raw).trim() !== '') ? Dates.parseDate(raw, dateParseOpts(geomDateIdx)) : null;
       geomWhenStart = (d && d.startISO) || '';
       geomWhenEnd = (d && d.endISO) || '';
     }
@@ -3269,7 +3289,8 @@ function serializeLPTSV(data) {
       title: nameIdx >= 0 ? rec.orig[nameIdx] : '',
       title_source: src,
       ccodes: countryIdx >= 0 && isCcode(rec.orig[countryIdx]) ? String(rec.orig[countryIdx]).toUpperCase() : '',
-      start: rec.whenStart, end: rec.whenEnd,
+      // LP-TSV writes 500 BC as -500 (its specification); the parsed dates are ISO 8601
+      start: isoToHistorical(rec.whenStart), end: isoToHistorical(rec.whenEnd),
       lon: rec.coord ? +rec.coord.lon.toFixed(6) : '', lat: rec.coord ? +rec.coord.lat.toFixed(6) : '',
       // The dataset's own WKT verbatim where there is one — a round-trip through GeoJSON would round
       // its coordinates for no reason. Overrides (drawn/cloned) have no source string, so serialise.
@@ -3360,7 +3381,7 @@ function buildLPF(data) {
       return (t.start || t.end) ? t : null;
     };
     let ts = timespanFrom(rec.whenStart, rec.whenEnd);
-    if (!ts) { const s = getScope(); if (s) ts = timespanFrom(s.start, s.end); }
+    if (!ts) { const s = getScope(); if (s) ts = timespanFrom(historicalToIsoYear(s.start), historicalToIsoYear(s.end)); }
     if (ts) feat.when = { timespans: [ts] };
     // Dataset-scope PeriodO period(s) apply to every place (scope-level, not per row).
     const scp = scopePeriods();
@@ -3392,7 +3413,7 @@ function buildLPF(data) {
     // capture date says nothing about it.
     if (feat.geometry && ownGeom) {
       let gts = timespanFrom(rec.geomWhenStart, rec.geomWhenEnd);
-      if (!gts) { const gsc = getScope(); if (gsc) gts = timespanFrom(gsc.geomStart, gsc.geomEnd); }
+      if (!gts) { const gsc = getScope(); if (gsc) gts = timespanFrom(historicalToIsoYear(gsc.geomStart), historicalToIsoYear(gsc.geomEnd)); }
       if (gts) feat.geometry = Object.assign({}, feat.geometry, { when: { timespans: [gts] } });
     }
     // What the imported file said about this geometry, restored. Only when the shape is still the
@@ -7256,7 +7277,7 @@ async function scopeDrawAction(kind) {
 let _scopePeriods = []; // draft [{id, uri, label, start, stop}] while the modal is open
 // Region-neutral eras always offered as search seeds — the hard-coded scope values.
 const PERIOD_SEEDS = ['Prehistoric', 'Bronze Age', 'Iron Age', 'Classical antiquity', 'Roman', 'Late antiquity', 'Early Middle Ages', 'Middle Ages', 'Early modern', 'Modern', 'Contemporary'];
-function fmtYear(y) { if (y == null || y === '') return ''; const n = Number(y); if (!Number.isFinite(n)) return String(y); return n < 0 ? (Math.abs(n) + ' BCE') : String(n); }
+const fmtYear = yearLabel;   // scope and period years are historical (-500 = 500 BCE)
 function fmtSpan(a, b) { const s = fmtYear(a), e = fmtYear(b); return (s || e) ? `${s || '…'} – ${e || '…'}` : ''; }
 // Geographic scope of the data: scope ccodes (if any) ∪ valid 2-letter codes from a country column.
 function datasetCcodesHint() {
@@ -7278,10 +7299,11 @@ function datasetTemporalHint() {
       let mn = null, mx = null, n = 0;
       for (const r of project.rows) {
         const v = r[di]; if (v == null || String(v).trim() === '') continue;
-        let d = null; try { d = Dates.parseDate(String(v), { locale: 'uk' }); } catch (e) { d = null; }
+        let d = null; try { d = Dates.parseDate(String(v), dateParseOpts(di)); } catch (e) { d = null; }
         if (!d) continue;
-        const y0 = d.startISO ? parseInt(d.startISO, 10) : null;
-        const y1 = d.endISO ? parseInt(d.endISO, 10) : null;
+        // the hint is a query window, which is historical
+        const y0 = toHistorical(isoYear(d.startISO));
+        const y1 = toHistorical(isoYear(d.endISO));
         if (y0 != null && !Number.isNaN(y0)) mn = mn == null ? y0 : Math.min(mn, y0);
         if (y1 != null && !Number.isNaN(y1)) mx = mx == null ? y1 : Math.max(mx, y1);
         if (++n >= 400) break;

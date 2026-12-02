@@ -174,12 +174,53 @@ class WikidataBrowserTests(base.EnrichmentBrowserTests):
             self.shot(page, "locus_wikidata_window", ".wd-modal .modal-content")
             page.keyboard.press("Escape")
             self.shot(page, "locus_dates_card", "[data-facet='dates']")
-            nearby = page.evaluate("(document.querySelector('#locus_elsewhere .wd-nearby-undated') || {}).innerText || ''")
+            nearby = page.evaluate("(document.querySelector('#locus_elsewhere .wd-nearby-dated') || {}).innerText || ''")
         self.assertIn("1200", card)                                  # the records' own dates...
         self.assertIn("332 CE to 1010", card)                        # ...and, apart from them, the search
         self.assertIn("332–1010", note)
         self.assertIn("YEAR(?from)", t.queries[0])
-        self.assertIn("Not filtered by date", nearby)
+        self.assertIn("Filtered by the recipe", nearby)
+        self.assertEqual(self.errors, [])
+
+    def test_nearby_on_a_locus_page_says_what_the_date_window_left_out(self):
+        from django.test import override_settings
+        from search.tests_locus import FakeGateway, SIMPLE, token
+        from places.tests_wikidata_related import date_row, geo_pages, t
+        window = {"start": -500, "end": 100, "mode": "possibly", "undated": False}
+        dates = Fake([date_row("Q1", "P571", t(-446)), date_row("Q2", "P571", t(1834))])
+
+        def wp(lang, params, timeout):
+            if params.get("generator") == "geosearch":
+                return 200, geo_pages(("Parthenon", "Q1"), ("New Museum", "Q2"), ("A Street", "Q4"))
+            return 200, json.dumps({"query": {"pages": [{"title": "Parthenon", "extract": "A temple."}]}})
+        fail = Fake(code=429)
+        calls = []
+
+        def lookup(query, timeout=None):                    # busy once, then an answer
+            calls.append(query)
+            return (fail if len(calls) == 1 else dates)(query, timeout)
+        page = self.new_page()
+        with override_settings(CRC_GATEWAY_URL="http://gateway.invalid", CRC_GATEWAY_TIMEOUT=2), \
+                patch("api.crc_client.requests.post", side_effect=FakeGateway()), \
+                patch.object(wdr, "_requests_transport", side_effect=lookup), \
+                patch.object(wdr, "_wp_transport", side_effect=wp), \
+                patch("api.edop_client._requests_transport", side_effect=RuntimeError("EDOPS not wanted")):
+            page.goto(f"{self.live_server_url}/atlas/locus/?r={token({**SIMPLE, 'temporal': window})}")
+            self.assertTrue(self.wait_for(page, "!!document.querySelector('#locus_elsewhere .wd-nearby-show:not(:disabled)')",
+                                          45000), f"errors={self.errors}")
+            page.click("#locus_elsewhere .wd-nearby-show")
+            self.assertTrue(self.wait_for(page, "window.__whgWikidata && window.__whgWikidata.nearby === 'error'", 30000))
+            failed = page.evaluate("document.querySelector('#locus_elsewhere .wd-nearby-body').innerText")
+            page.click("#locus_elsewhere .wd-nearby-show")
+            self.assertTrue(self.wait_for(page, "window.__whgWikidata && window.__whgWikidata.nearby === 'ready'", 30000))
+            shown = page.evaluate("document.querySelector('#locus_elsewhere .wd-nearby-body').innerText")
+            self.shot(page, "locus_nearby_window", "#locus_elsewhere")
+        self.assertIn("could not be checked", failed)
+        self.assertNotIn("Parthenon", failed)
+        for words in ("500 BCE–100", "Checked 3 articles; 1 is kept.", "1 with no date", "1 outside the window",
+                      "Parthenon", "447 BCE", "A temple."):
+            self.assertIn(words, shown)
+        self.assertNotIn("New Museum", shown)
         self.assertEqual(self.errors, [])
 
     def test_buttons_follow_whether_the_group_has_a_location(self):

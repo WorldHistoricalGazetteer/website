@@ -18,6 +18,7 @@ from areas.models import Area
 from collection.models import Collection
 from datasets.models import Dataset
 from periods.models import Period
+from utils.years import to_historical, year_label
 from places.models import Place, PlaceGeom
 
 logger = logging.getLogger('reconciliation')
@@ -570,10 +571,11 @@ class PeriodPreviewSerializer(serializers.ModelSerializer):
 
     @staticmethod
     def format_year(year: int) -> str:
-        """Convert a numeric year to a readable BCE/CE string."""
+        """A PeriodO year (astronomical numbering: -29 is 30 BCE) as a BCE/CE string."""
         if year is None:
             return "Unknown"
-        return f"{abs(year)} BCE" if year < 0 else f"{year} CE"
+        year = to_historical(year)
+        return year_label(year) if year < 0 else f"{year_label(year)} CE"
 
     def get_date_range(self, obj):
         bounds = {b.kind: b for b in obj.bounds.all()}

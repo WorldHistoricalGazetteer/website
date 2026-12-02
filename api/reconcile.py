@@ -35,6 +35,7 @@ from rest_framework.views import APIView
 from periods.models import Period, Chrononym
 from datasets.models import Dataset
 from places.models import Place
+from utils.years import to_astronomical, to_historical
 from .authentication import AuthenticatedAPIView, TokenQueryOrBearerAuthentication
 from .crc_client import crc_reconcile_search, crc_suggest_search, crc_extend, _truthy_flag, GATEWAY_MAX_SIZE
 from concurrent.futures import ThreadPoolExecutor
@@ -606,7 +607,7 @@ class ReconciliationView(APIView):
 def _years_from_label(label):
     """Best-effort [start, stop] years parsed from a PeriodO label. Many labels embed
     their span, e.g. "Ming dynasty, 1368-1644", "AD 1099-1750", "Iron Age (800 BC - AD 43)".
-    Returns (start, stop) ints (negative = BCE) or (None, None). Display/seeding only —
+    Returns (start, stop) ints in historical numbering (-800 = 800 BC) or (None, None). Display/seeding only —
     the authoritative bounds live in the gateway record; labels are the cheap fallback."""
     if not label:
         return None, None
@@ -660,7 +661,9 @@ def _bounds_from_extend(value):
         "Suggest canonical PeriodO periods for a whole dataset's scope, matched against its "
         "geographic (bounding box / country codes) and temporal (year range) extent and/or a name "
         "fragment. Backed by PeriodO indexed as gazetteer namespace `po` in the CRC gateway. Returns "
-        "`{id, uri (PeriodO ARK), label, start, stop, ccodes, coverage, has_geom, score}`. A name-less "
+        "`{id, uri (PeriodO ARK), label, start, stop, ccodes, coverage, has_geom, score}`. Years, both "
+        "ways, are signed with no year 0 (-500 = 500 BCE); PeriodO's own astronomical numbering is "
+        "converted. A name-less "
         "query requires a spatial constraint (`bounds` or `contained_in`). Powers the Map-your-Data "
         "Scope picker's period hints."
     ),
@@ -669,8 +672,8 @@ def _bounds_from_extend(value):
         OpenApiParameter("bounds", str, description="GeoJSON Polygon (JSON string) — the dataset's bounding box."),
         OpenApiParameter("contained_in", str, description="Bare place_id of a WHG region to contain results within."),
         OpenApiParameter("ccodes", str, description="Comma/space-separated ISO-2 country codes (ranking signal)."),
-        OpenApiParameter("start", int, description="Start year of the temporal scope (negative = BCE)."),
-        OpenApiParameter("end", int, description="End year of the temporal scope (negative = BCE)."),
+        OpenApiParameter("start", int, description="Start year of the temporal scope (-500 = 500 BCE)."),
+        OpenApiParameter("end", int, description="End year of the temporal scope (-500 = 500 BCE)."),
         OpenApiParameter("limit", int, description="Max results (default 12, max 50)."),
     ],
 )
@@ -692,7 +695,7 @@ class PeriodSuggestView(APIView):
       bounds       optional GeoJSON Polygon (the dataset's bounding box) — JSON string
       contained_in optional bare place_id of a WHG region (the scope region)
       ccodes       comma/space ISO-2 codes (the dataset's country scope)
-      start / end  integer years (negative = BCE) — the dataset's temporal scope
+      start / end  integer years (-500 = 500 BCE) — the dataset's temporal scope
       limit        max results (default 12, max 50)
 
     A name-less query needs a spatial constraint (bounds or contained_in); with
@@ -741,10 +744,11 @@ class PeriodSuggestView(APIView):
         raw = {'namespaces': ['po'], 'mode': 'default' if q else 'fuzzy'}
         if ccodes:
             raw['countries'] = ccodes
+        # `po` is indexed as PeriodO numbers years (astronomical: -499 = 500 BCE); callers do not.
         if start is not None:
-            raw['start'] = start
+            raw['start'] = to_astronomical(start)
         if end is not None:
-            raw['end'] = end
+            raw['end'] = to_astronomical(end)
         if contained_in:
             raw['contained_in'] = [contained_in]
             raw['containment'] = 'fuzzy'
@@ -822,7 +826,8 @@ class PeriodSuggestView(APIView):
                 b, e = _bounds_from_extend((ext.get(r['id']) or {}).get('whg:temporal_objects'))
                 # Replace BOTH sides together: mixing a record year with a label year could invert them.
                 if b is not None or e is not None:
-                    r['start'], r['stop'] = b, e
+                    # record years are PeriodO's (astronomical); the answer's are historical
+                    r['start'], r['stop'] = to_historical(b), to_historical(e)
 
         # Final rank now that temporal overlap is known.
         for r in shortlist:

@@ -39,6 +39,7 @@ from functools import lru_cache
 from django.conf import settings
 
 from search import clustering
+from utils.years import year_label
 
 logger = logging.getLogger("reconciliation")
 
@@ -375,7 +376,7 @@ def assign_tiers(scored, eidx):
 
 
 def _year(y):
-    return "" if y is None else (f"{-y} BCE" if y < 0 else str(y))
+    return "" if y is None else year_label(y)
 
 
 def _type_words(hit):

@@ -33,6 +33,7 @@
 // Linking (place#337): where the page enables it, each member row carries attest.js's
 // Link pick: Link on one member, then on another, opens the Link sheet for the pair.
 
+import { yearLabel } from './years.js';
 import bbox from '@turf/bbox';
 import { fetchJSON, failureHtml, atlasNotice } from './atlasNotice.js';
 import { resolveRecipe, canonicalMemberId } from './locus_resolve.js';
@@ -56,8 +57,7 @@ function escapeHtml(s) {
 }
 
 function formatYear(y) {
-    if (y == null) return '…';
-    return y < 0 ? `${-y} BCE` : String(y);
+    return y == null ? '…' : yearLabel(y);
 }
 
 function formatRange(tr) {
@@ -286,7 +286,7 @@ function describeCluster(members, temporal = null) {
         const located = members.some((m) => Array.isArray(m.repr_point) && m.repr_point.length === 2);
         const nearbySlot = document.querySelector('#locus_elsewhere .locus-nearby');
         if (nearbySlot && located) {
-            mountNearby(nearbySlot, (langs) => f.wikidata('nearby', langs), { undatedSearch: !!temporal });
+            mountNearby(nearbySlot, (langs) => f.wikidata('nearby', langs), { datedSearch: !!temporal });
             document.getElementById('locus_elsewhere').hidden = false;
         }
         // Beta: People / Archaeology / Events from Wikidata, beside Environment.

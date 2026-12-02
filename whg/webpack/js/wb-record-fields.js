@@ -73,7 +73,7 @@ const SECTIONS = `
     <div class="input-group input-group-sm" style="max-width:26rem;">
       <span class="input-group-text">start (year)</span><input class="form-control wb-rf-start" type="number" step="1">
       <span class="input-group-text">end</span><input class="form-control wb-rf-end" type="number" step="1"></div>
-    <div class="form-text">Negative years are BCE (e.g. -500).</div></div>
+    <div class="form-text">Negative years are BCE (-500 is 500 BCE).</div></div>
   <div class="wb-rf-block"><div class="wb-rf-h">Authority links</div>
     <div class="wb-rf-links"></div>
     <div class="d-flex gap-2 mt-1">

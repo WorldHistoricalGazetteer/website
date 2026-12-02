@@ -45,8 +45,9 @@ this. With a window, stage 1 filters BEFORE ranking and cutting, on the item's o
 
 Items with none of the dates are kept only when the recipe says ``undated``. Wikidata's query
 service numbers years astronomically (0 is 1 BCE, so 399 BCE reads -398) and recipes do not
-(-399): ``_rdf_year`` converts the window, ``_historical_year`` the years shown in a windowed
-answer. Nearby Wikipedia articles are a coordinate search and are never filtered by date.
+(-399): the window is converted on the way in, and the years of EVERY answer, windowed or not,
+on the way out (``utils.years``, place#369). Nearby Wikipedia articles are found by coordinates;
+with a window they are then filtered by their Wikidata items' dates (place#370, ``fetch_nearby``).
 
 Ranked by Wikimedia sitelinks, a measure of how widely documented an item is, NOT importance.
 Cached 12 h per (kind, circle); failures are distinct statuses and never cached. Wikidata is CC0.
@@ -61,13 +62,15 @@ import sys
 from dataclasses import dataclass
 from urllib.parse import quote
 
+from utils.years import to_astronomical, to_historical, year_label
+
 logger = logging.getLogger(__name__)
 
 WDQS_URL = "https://query.wikidata.org/sparql"
 WDQS_UI = "https://query.wikidata.org/#"
 USER_AGENT = "WHG/World-Historical-Gazetteer (+https://whgazetteer.org)"
 CACHE_SECONDS = 12 * 3600
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 CONNECT_TIMEOUT = 5
 READ_TIMEOUT = 45        # per query; Wikidata's own limit is 60 s
 TOTAL_BUDGET = 55        # per request, across both stages (nginx gives up at 60)
@@ -88,7 +91,7 @@ _LANG_RE = re.compile(r"^[a-z]{2,3}$")
 
 KINDS = ("people", "archaeology", "events")
 QID_RE = re.compile(r"^Q[1-9][0-9]{0,11}$")
-_DATE = re.compile(r"^(-?)0*(\d{1,6})-")
+_DATE = re.compile(r"^(-?)0*(\d{1,11})-")
 
 LIFESPAN_YEARS = 120     # "possibly": how far a missing birth or death may lie from the other
 
@@ -136,20 +139,6 @@ def parse_window(raw) -> "Window | None":
     return Window(t.get("start"), t.get("end"), t["mode"], bool(t.get("undated")))
 
 
-def _rdf_year(y: int) -> int:
-    """A WHG year as Wikidata's query service numbers it (it has a year 0, meaning 1 BCE)."""
-    return y + 1 if y < 0 else y
-
-
-def _historical_year(y):
-    """The reverse of ``_rdf_year``, for years read back from the query service."""
-    return y if y is None or y > 0 else y - 1
-
-
-def year_label(y: int) -> str:
-    return f"{-y} BCE" if y < 0 else str(y)
-
-
 def window_label(w: Window) -> str:
     if w.start is None:
         return f"up to {year_label(w.end)}"
@@ -192,8 +181,8 @@ def date_filter_note(kind: str, w: Window) -> str:
 
 def _date_filter(kind: str, w: Window) -> str:
     """The SPARQL lines that restrict stage 1 to ``w``. Only integers are interpolated."""
-    start = None if w.start is None else _rdf_year(int(w.start))
-    end = None if w.end is None else _rdf_year(int(w.end))
+    start = None if w.start is None else to_astronomical(int(w.start))
+    end = None if w.end is None else to_astronomical(int(w.end))
 
     def overlap(lo: str, hi: str) -> str:
         parts = ([f"{lo} <= {end}"] if end is not None else []) + ([f"{hi} >= {start}"] if start is not None else [])
@@ -402,7 +391,8 @@ def _val(row: dict, key: str):
 
 
 def _year(iso):
-    """Signed year from a Wikidata xsd:dateTime ('-0490-09-12T00:00:00Z' is 490 BCE)."""
+    """Signed year from a query-service xsd:dateTime, as written: astronomical, so
+    '-0489-09-12T00:00:00Z' is 490 BCE."""
     m = _DATE.match(iso or "")
     if not m:
         return None
@@ -447,7 +437,7 @@ def rank(kind: str, rows: list) -> tuple:
     return ordered[:MAX_ITEMS], len(rows) >= ROW_LIMIT, len(ordered) > MAX_ITEMS
 
 
-def decorate(ranked: list, rows: list, langs: "list | None" = None, historical: bool = False) -> tuple:
+def decorate(ranked: list, rows: list, langs: "list | None" = None, widest: bool = False) -> tuple:
     """``(items, unlabelled)``: the ranked items joined to stage 2's rows. An item whose
     label is only its own QID (no label in any asked language), or that stage 2 did not
     return, is counted, not shown. ``roles`` (people) reads ``born in X`` / ``died in Y``."""
@@ -471,15 +461,13 @@ def decorate(ranked: list, rows: list, langs: "list | None" = None, historical: 
                     d["roles"].append(role)
         start = _year(_val(r, "start")) if _val(r, "start") else _year(_val(r, "pit"))
         end = _year(_val(r, "end"))
-        if historical:      # a windowed answer: the widest of the recorded years, not whichever row came first
+        if widest:          # a windowed answer: the widest of the recorded years, not whichever row came first
             d["start"] = min((y for y in (d["start"], start) if y is not None), default=None)
             d["end"] = max((y for y in (d["end"], end) if y is not None), default=None)
         else:
             d["start"] = start if d["start"] is None else d["start"]
             d["end"] = end if d["end"] is None else d["end"]
     items, unlabelled = [], 0
-    # a windowed answer numbers BCE years as the window does (see ``_rdf_year``)
-    shown = _historical_year if historical else (lambda y: y)
     for it in ranked:
         d = by.get(it["qid"], {})
         label = d.get("label") or ""
@@ -489,7 +477,7 @@ def decorate(ranked: list, rows: list, langs: "list | None" = None, historical: 
         items.append({"qid": it["qid"], "label": label[:200], "description": (d.get("description") or "")[:300],
                       "wikidata_url": f"https://www.wikidata.org/wiki/{it['qid']}", "wikipedia_url": d.get("wp"),
                       "sitelinks": it["sitelinks"], "roles": sorted(d.get("roles") or [])[:4],
-                      "start": shown(d.get("start")), "end": shown(d.get("end"))})
+                      "start": to_historical(d.get("start")), "end": to_historical(d.get("end"))})
     return items, unlabelled
 
 
@@ -606,7 +594,7 @@ def fetch_related(kind: str, c: "Circle | None", langs=None, window: "Window | N
         ranked = stage1["ranked"]
         if ranked:
             rows = _run(build_detail_query(kind, [r["qid"] for r in ranked], langs, window), deadline)
-            items, unlabelled = decorate(ranked, rows, langs, historical=window is not None)
+            items, unlabelled = decorate(ranked, rows, langs, widest=window is not None)
             extracts_ok = add_extracts(items, deadline)
         else:
             items, unlabelled, extracts_ok = [], 0, True
@@ -626,17 +614,24 @@ def fetch_related(kind: str, c: "Circle | None", langs=None, window: "Window | N
 # One request: ``generator=geosearch`` with intro extracts, so it costs one call. GeoData
 # allows at most 10 km and, with extracts, 20 articles. The first listed language is asked;
 # if it yields fewer than ``NEARBY_ENOUGH`` and is not English, English is asked as well.
+# With a date window: ``NEARBY_POOL`` articles, one Wikidata query for their dates (serial),
+# the window applied here, then summaries for the nearest ``NEARBY_LIMIT`` that pass.
 NEARBY = "nearby"
 NEARBY_MAX_RADIUS_KM = 10.0
 NEARBY_LIMIT = 20
+NEARBY_POOL = 100       # articles dated and filtered when there is a date window, per language
 NEARBY_ENOUGH = 8
 
 
-def nearby_params(c: Circle) -> dict:
-    return {"action": "query", "generator": "geosearch", "ggscoord": f"{c.lat:.3f}|{c.lon:.3f}",
-            "ggsradius": int(min(c.radius_km, NEARBY_MAX_RADIUS_KM) * 1000), "ggslimit": NEARBY_LIMIT,
-            "prop": "extracts|coordinates", "exintro": 1, "explaintext": 1, "exchars": EXTRACT_CHARS,
-            "exlimit": NEARBY_LIMIT, "colimit": NEARBY_LIMIT, "format": "json", "formatversion": 2}
+def nearby_params(c: Circle, window: "Window | None" = None) -> dict:
+    params = {"action": "query", "generator": "geosearch", "ggscoord": f"{c.lat:.3f}|{c.lon:.3f}",
+              "ggsradius": int(min(c.radius_km, NEARBY_MAX_RADIUS_KM) * 1000), "format": "json", "formatversion": 2}
+    if window is None:
+        return {**params, "ggslimit": NEARBY_LIMIT, "prop": "extracts|coordinates", "exintro": 1, "explaintext": 1,
+                "exchars": EXTRACT_CHARS, "exlimit": NEARBY_LIMIT, "colimit": NEARBY_LIMIT}
+    # a bigger pool to filter, with each article's Wikidata item; summaries only for those kept
+    return {**params, "ggslimit": NEARBY_POOL, "prop": "coordinates|pageprops", "ppprop": "wikibase_item",
+            "colimit": NEARBY_POOL}
 
 
 def _nearby_items(lang: str, pages: list, c: Circle) -> list:
@@ -649,58 +644,193 @@ def _nearby_items(lang: str, pages: list, c: Circle) -> list:
         if isinstance(co.get("lat"), (int, float)) and isinstance(co.get("lon"), (int, float)):
             dist = round(_haversine_km(c.lon, c.lat, co["lon"], co["lat"]), 1)
         title = str(p["title"])[:200]
-        out.append({"title": title, "lang": lang, "dist_km": dist,
-                    "url": f"https://{lang}.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe="_(),:'"),
-                    "extract": (p.get("extract") or "").strip()[:EXTRACT_CHARS + 40]})
-    out.sort(key=lambda i: (i["dist_km"] is None, i["dist_km"] or 0))
+        item = {"title": title, "lang": lang, "dist_km": dist,
+                "url": f"https://{lang}.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe="_(),:'"),
+                "extract": (p.get("extract") or "").strip()[:EXTRACT_CHARS + 40]}
+        qid = (p.get("pageprops") or {}).get("wikibase_item")
+        if isinstance(qid, str) and QID_RE.match(qid):
+            item["qid"] = qid
+        out.append(item)
+    out.sort(key=_by_distance)
     return out
 
 
-def fetch_nearby(c: "Circle | None", langs=None) -> dict:
-    """Payload for the Elsewhere panel's nearby-articles block. Never raises."""
+def _by_distance(item: dict) -> tuple:
+    return (item["dist_km"] is None, item["dist_km"] or 0)
+
+
+# ── dating the nearby articles (place#370) ───────────────────────────────────────────────
+_NEARBY_FROM = ("P571", "P580")     # inception, start time
+_NEARBY_UNTIL = ("P576", "P582")    # dissolved or demolished, end time
+_NEARBY_PROPS = ("P31", "P569", "P570") + _NEARBY_FROM + _NEARBY_UNTIL + ("P585",)
+
+
+def build_nearby_dates_query(item_qids: list) -> str:
+    """One row per (item, property, value) for the dates of ``item_qids``, plus a row saying
+    which are humans. No filtering here: ``window_test`` does it, so the window is not sent."""
+    if not item_qids or not all(isinstance(q, str) and QID_RE.match(q) for q in item_qids):
+        raise ValueError("every QID must match Q<digits>")
+    values = " ".join(f"wd:{q}" for q in item_qids)
+    props = " ".join(f"wdt:{p}" for p in _NEARBY_PROPS)
+    return (f"SELECT ?item ?p ?v WHERE {{\n  VALUES ?item {{ {values} }}\n  VALUES ?p {{ {props} }}\n  ?item ?p ?v .\n"
+            "  FILTER((?p = wdt:P31 && ?v = wd:Q5) || (?p != wdt:P31 && isLiteral(?v)))\n}")
+
+
+def nearby_dates(rows: list) -> dict:
+    """``{qid: {"human": bool, "P569": [years], …}}``; years astronomical, as the service gives them."""
+    out = {}
+    for r in rows:
+        qid = _qid_of(_val(r, "item"))
+        prop = (_val(r, "p") or "").rsplit("/", 1)[-1]
+        if not qid or prop not in _NEARBY_PROPS:
+            continue
+        facts = out.setdefault(qid, {"human": False})
+        if prop == "P31":
+            facts["human"] = True
+            continue
+        y = _year(_val(r, "v"))
+        if y is not None:
+            facts.setdefault(prop, []).append(y)
+    return out
+
+
+def window_test(facts: "dict | None", w: Window) -> tuple:
+    """``(passes, from_year, until_year)`` for one item against ``w``, by the rules of the
+    People and Archaeology filters. ``passes`` is None when the item has none of the years
+    read (undated: the caller keeps it only if the recipe says so). Years are astronomical."""
+    facts = facts or {}
+    human = bool(facts.get("human"))
+    firsts = [y for p in (("P569",) if human else _NEARBY_FROM) for y in facts.get(p, [])]
+    lasts = [y for p in (("P570",) if human else _NEARBY_UNTIL) for y in facts.get(p, [])]
+    first = min(firsts) if firsts else None
+    last = max(lasts) if lasts else None
+    possibly = w.mode == "possibly"
+    if first is None and last is None:
+        points = facts.get("P585", [])
+        if not points:
+            return None, None, None
+        first, last = min(points), max(points)
+        lo, hi = first, last
+    elif not possibly:
+        lo, hi = (first if first is not None else last), (last if last is not None else first)
+    elif human:
+        lo = first if first is not None else last - LIFESPAN_YEARS
+        hi = last if last is not None else first + LIFESPAN_YEARS
+    else:                           # a missing side is open
+        lo, hi = first, last
+    start = None if w.start is None else to_astronomical(w.start)
+    end = None if w.end is None else to_astronomical(w.end)
+    passes = (end is None or lo is None or lo <= end) and (start is None or hi is None or hi >= start)
+    return passes, first, last
+
+
+def nearby_filter_note(w: Window) -> str:
+    possibly = w.mode == "possibly"
+    rule = (f"A person is kept if their life could overlap it (a missing birth or death is assumed to be within "
+            f"{LIFESPAN_YEARS} years of the other); anything else if its inception, start, end or dissolution "
+            "years do not rule it out." if possibly else
+            "An article is kept if the years recorded for its subject (birth to death, or inception or start to "
+            "dissolution or end, or the single year recorded) overlap it.")
+    kept = (" Articles with none of those years are included, because the recipe includes undated records; "
+            "nothing shows that they belong to this period." if w.undated
+            else " Articles with none of those years are left out.")
+    return (f"Filtered by the recipe's date window: {window_label(w)}, “{w.mode}”, using the dates Wikidata "
+            f"records for each article's subject. {rule}{kept}")
+
+
+def fetch_nearby(c: "Circle | None", langs=None, window: "Window | None" = None) -> dict:
+    """Payload for the Elsewhere panel's nearby-articles block. Never raises.
+
+    With ``window`` (place#370) a larger pool is found, its items' dates are looked up in one
+    query per language asked, and only articles passing the window are returned. A failure
+    that leaves nothing to show is reported as that failure, never as an empty list."""
     import json
     import time
     langs = parse_langs(langs)
     base = {"kind": NEARBY, "source": "Wikipedia (CC BY-SA 4.0)", "circle": c.as_dict() if c else None, "langs": langs}
+    if window is not None:
+        base["window"] = window.as_dict()
+        base["date_filter"] = nearby_filter_note(window)
     if c is None:
         return {**base, "status": STATUS_NO_LOCATION, "items": []}
     base["radius_km"] = min(c.radius_km, NEARBY_MAX_RADIUS_KM)
     base["radius_cut"] = c.radius_km > NEARBY_MAX_RADIUS_KM
-    key = cache_key(NEARBY, c, langs)
+    key = cache_key(NEARBY, c, langs, window)
     hit = _cache_get(key)
     if hit is not None:
         return {**base, **hit, "cached": True}
-    deadline = time.monotonic() + 20
-    items, asked, failed = [], [], None
+    deadline = time.monotonic() + (20 if window is None else TOTAL_BUDGET)
+    items, asked, failed, seen = [], [], None, set()
+    counts = {"checked": 0, "outside": 0, "undated": 0, "pool_cut": False}
     for lg in ([langs[0]] + (["en"] if langs[0] != "en" else [])):
         if lg != langs[0] and len(items) >= NEARBY_ENOUGH:
             break
         left = min(EXTRACT_TIMEOUT + 4, deadline - time.monotonic())
         if left < 2:
-            failed = failed or (STATUS_TIMEOUT, "out of time")
+            failed = failed or (STATUS_TIMEOUT, "out of time", "search")
             break
         try:
-            code, text = _wp_transport(lg, nearby_params(c), left)
+            code, text = _wp_transport(lg, nearby_params(c, window), left)
             if code == 429:
-                failed = (STATUS_BUSY, "Wikipedia asked us to slow down")
+                failed = (STATUS_BUSY, "Wikipedia asked us to slow down", "search")
                 continue
             if code != 200:
-                failed = (STATUS_UNAVAILABLE, f"HTTP {code}")
+                failed = (STATUS_UNAVAILABLE, f"HTTP {code}", "search")
                 continue
-            data = json.loads(text)
-            pages = (data.get("query") or {}).get("pages") or []
+            pages = (json.loads(text).get("query") or {}).get("pages") or []
         except Exception as e:  # noqa: BLE001
-            failed = (STATUS_TIMEOUT, "no answer") if "Timeout" in type(e).__name__ else (STATUS_UNAVAILABLE, type(e).__name__)
+            failed = ((STATUS_TIMEOUT, "no answer", "search") if "Timeout" in type(e).__name__
+                      else (STATUS_UNAVAILABLE, type(e).__name__, "search"))
             continue
+        found = []
+        for it in _nearby_items(lg, pages, c):
+            ids = {it["title"].lower(), it.get("qid") or it["title"].lower()}
+            if not ids & seen:
+                seen |= ids
+                found.append(it)
+        if window is not None:
+            qids = [i["qid"] for i in found if i.get("qid")]
+            try:
+                dates = nearby_dates(_run(build_nearby_dates_query(qids), deadline)) if qids else {}
+            except _Failure as f:
+                failed = (f.status, f.detail, "dates")       # unchecked articles are not shown as filtered
+                break
+            counts["checked"] += len(found)
+            counts["pool_cut"] = counts["pool_cut"] or len(pages) >= NEARBY_POOL
+            for it in found:
+                passes, first, last = window_test(dates.get(it.get("qid")), window)
+                if passes:
+                    it.update(dated=True, start=to_historical(first), end=to_historical(last))
+                    items.append(it)
+                elif passes is None:
+                    counts["undated"] += 1
+                    if window.undated:
+                        it["dated"] = False
+                        items.append(it)
+                else:
+                    counts["outside"] += 1
+        else:
+            items += found
         asked.append(lg)
-        seen = {i["title"].lower() for i in items}
-        items += [i for i in _nearby_items(lg, pages, c) if i["title"].lower() not in seen]
-    if not asked:                        # nothing could be asked: say why, do not call it "none found"
-        st, detail = failed or (STATUS_UNAVAILABLE, "")
-        logger.warning("wikipedia nearby %s: %s %s", c.as_dict(), st, detail)
-        return {**base, "status": st, "items": [], "detail": detail}
-    items.sort(key=lambda i: (i["dist_km"] is None, i["dist_km"] or 0))
-    body = {"status": STATUS_OK, "items": items[:NEARBY_LIMIT], "asked": asked}
-    if failed is None:
+    if failed is not None and (not asked or not items):     # say why; do not call it "none found"
+        st, detail, step = failed
+        logger.warning("wikipedia nearby %s (%s): %s %s", c.as_dict(), step, st, detail)
+        return {**base, "status": st, "items": [], "detail": detail, "failed_step": step}
+    # dated matches are never cut to make room for undated ones
+    items.sort(key=lambda i: (i.get("dated") is False,) + _by_distance(i))
+    passed = len(items)
+    items = items[:NEARBY_LIMIT]
+    extracts_ok = True
+    if window is not None and items:
+        for it in items:
+            it["wikipedia_url"] = it["url"]
+        extracts_ok = add_extracts(items, deadline)
+        for it in items:
+            del it["wikipedia_url"]
+            it.pop("extract_lang", None)
+    body = {"status": STATUS_OK, "items": items, "asked": asked}
+    if window is not None:
+        body["filter"] = {**counts, "passed": passed}
+    if failed is None and extracts_ok:
         _cache_set(key, body)            # a partly failed answer is shown, not kept
-    return {**base, **body, "cached": False}
+    return {**base, **body, "partial": failed is not None, "cached": False}

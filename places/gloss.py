@@ -29,6 +29,8 @@ import unicodedata
 from collections import Counter
 from typing import Optional
 
+from utils.years import year_label
+
 GLOSS_VERSION = 1
 MAX_NAMES_SHOWN = 6
 MAX_TYPES_SHOWN = 5
@@ -49,7 +51,7 @@ def _norm(s: str) -> str:
 
 
 def _year(y: int) -> str:
-    return f"{-y} BCE" if y < 0 else f"{y} CE" if y < 1000 else str(y)
+    return f"{year_label(y)} CE" if 0 <= y < 1000 else year_label(y)
 
 
 def _span(s, e) -> str:
