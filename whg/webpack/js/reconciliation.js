@@ -7277,7 +7277,7 @@ async function scopeDrawAction(kind) {
 let _scopePeriods = []; // draft [{id, uri, label, start, stop}] while the modal is open
 // Region-neutral eras always offered as search seeds — the hard-coded scope values.
 const PERIOD_SEEDS = ['Prehistoric', 'Bronze Age', 'Iron Age', 'Classical antiquity', 'Roman', 'Late antiquity', 'Early Middle Ages', 'Middle Ages', 'Early modern', 'Modern', 'Contemporary'];
-const fmtYear = yearLabel;   // scope and period years are historical (-500 = 500 BCE)
+function fmtYear(y) { return yearLabel(y); }   // scope and period years are historical (-500 = 500 BCE)
 function fmtSpan(a, b) { const s = fmtYear(a), e = fmtYear(b); return (s || e) ? `${s || '…'} – ${e || '…'}` : ''; }
 // Geographic scope of the data: scope ccodes (if any) ∪ valid 2-letter codes from a country column.
 function datasetCcodesHint() {
