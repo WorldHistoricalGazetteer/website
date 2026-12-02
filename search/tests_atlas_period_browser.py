@@ -32,7 +32,8 @@ BRONZE = {"_source": {"place_id": "po:p0bronze", "title": "Bronze Age Britain (c
                       "ccodes": ["GB", "IE"]}, "_score": 2.0}
 TUDOR = {"_source": {"place_id": "po:p0tudor", "title": "Tudor", "ccodes": ["GB"]}, "_score": 1.0}
 MIS = {"_source": {"place_id": "po:p0mis", "title": "MIS 56", "ccodes": []}, "_score": 0.5}
-BOUNDS = {"place:po:p0bronze": (-2500, -800), "place:po:p0tudor": (1485, 1603),
+# Astronomical years, as PeriodO records them (-2499 = 2500 BCE).
+BOUNDS = {"place:po:p0bronze": (-2499, -799), "place:po:p0tudor": (1485, 1603),
           "place:po:p0mis": (-201300000, -145000001)}
 
 
