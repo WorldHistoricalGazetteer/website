@@ -515,8 +515,17 @@ body.atlas-tooltips-off .tooltip:not(.tt-advisory) { display: none !important; }
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 4px 6px;
     margin-bottom: 4px;
+}
+
+.temporal-years {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    margin-left: auto;
+    max-width: 100%;
 }
 
 /* Mode toggle (Off / Range / +Undated) */
@@ -525,7 +534,7 @@ body.atlas-tooltips-off .tooltip:not(.tt-advisory) { display: none !important; }
 }
 .temporal-mode-toggle .btn {
     font-size: 0.68rem;
-    padding: 2px 8px;
+    padding: 2px 6px;
     border-color: #b0bec5;
     color: #546e7a;
     background: #eceff1;
@@ -592,7 +601,7 @@ body.atlas-tooltips-off .tooltip:not(.tt-advisory) { display: none !important; }
     max-width: 100%;
 }
 .temporal-year-labels span {
-    min-width: 30px;
+    min-width: 0;
     text-align: center;
 }
 

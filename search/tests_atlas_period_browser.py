@@ -192,6 +192,11 @@ class AtlasPeriodTests(LiveServerTestCase):
 
     def test_long_years_stay_in_the_box_and_the_list_is_on_top(self):
         page = self._page("/atlas/", user=self.beta)
+        # Ordinary years and their lock sit on the same line as the modes.
+        tops = page.evaluate("""['.temporal-mode-toggle', '.temporal-years'].map(s => {
+            const r = document.querySelector('#temporal_control ' + s).getBoundingClientRect();
+            return r.top + r.height / 2; })""")
+        self.assertLess(abs(tops[0] - tops[1]), 6, tops)
         page.click("#temporal_period_btn")
         page.fill("#temporal_period_input", "bro")
         page.locator(".temporal-period-hit").first.wait_for(timeout=15000)
