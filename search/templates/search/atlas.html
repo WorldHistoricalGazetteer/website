@@ -203,11 +203,17 @@
             {# goes through the gateway, which answers anonymous callers with nothing. #}
             {% if request.user.is_authenticated and request.user.can_access_beta %}
             <div id="temporal_period_row" class="temporal-period-row">
-                <button type="button" id="temporal_period_btn" class="temporal-period-btn"
-                        aria-expanded="false" aria-controls="temporal_period_panel">
-                    <i class="fas fa-hourglass-half me-1"></i>Period
-                </button>
-                <span id="temporal_period_chip" class="temporal-period-chip" hidden></span>
+                {# One value at a time, so it reads as a select box holding it, not as #}
+                {# a list of removable chips.                                         #}
+                <div class="temporal-period-field">
+                    <button type="button" id="temporal_period_btn" class="temporal-period-btn"
+                            aria-expanded="false" aria-controls="temporal_period_panel">
+                        <i class="fas fa-hourglass-half" aria-hidden="true"></i>
+                        <span id="temporal_period_value" class="temporal-period-value is-empty">Choose a PeriodO period…</span>
+                        <i class="fas fa-caret-down" aria-hidden="true"></i>
+                    </button>
+                    <span id="temporal_period_actions" class="temporal-period-actions" hidden></span>
+                </div>
                 <div id="temporal_period_panel" class="temporal-period-panel" hidden>
                     <label for="temporal_period_input" class="visually-hidden">Search PeriodO periods by name</label>
                     <input type="search" id="temporal_period_input" class="form-control form-control-sm"

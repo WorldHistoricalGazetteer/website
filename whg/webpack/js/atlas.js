@@ -338,7 +338,7 @@ function syncTemporalSliders() {
 
 const clampYear = (y) => Math.max(TEMPORAL_MIN, Math.min(TEMPORAL_MAX, y));
 
-/** End period mode before a manual change: drop the chip and bring the window
+/** End period mode before a manual change: empty the period field and bring the window
  *  back within the slider. Leaves the inputs alone, since a dragged handle
  *  already holds the user's new value. */
 function leaveTemporalPeriod() {

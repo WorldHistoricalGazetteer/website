@@ -189,7 +189,9 @@ RECIPE_VERSION = 1
 SCALAR_DP = 4
 COORD_DP = 6
 SIZE_MAX = 10000
-YEAR_ABS_MAX = 1_000_000
+# Geological periods reach hundreds of millions of years (place#366); this is
+# the age of the universe.
+YEAR_ABS_MAX = 15_000_000_000
 TOKEN_MAX_BYTES = 65536
 PID_HASH_BITS = 54      # 31**11 > 2**54, so 11 base-31 digits hold them exactly
 PID_DIGITS = 11

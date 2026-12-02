@@ -513,6 +513,7 @@ body.atlas-tooltips-off .tooltip:not(.tt-advisory) { display: none !important; }
 /* Header row: mode toggle + year labels */
 .temporal-header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     margin-bottom: 4px;
@@ -587,6 +588,8 @@ body.atlas-tooltips-off .tooltip:not(.tt-advisory) { display: none !important; }
     font-weight: 600;
     padding: 0 2px;
     white-space: nowrap;
+    flex-wrap: wrap;
+    max-width: 100%;
 }
 .temporal-year-labels span {
     min-width: 30px;
@@ -603,34 +606,45 @@ body.atlas-tooltips-off .tooltip:not(.tt-advisory) { display: none !important; }
     margin-bottom: 4px;
     min-width: 0;
 }
-.temporal-period-btn {
-    flex-shrink: 0;
-    font-size: 0.68rem;
-    line-height: 1;
-    padding: 3px 7px;
-    border: 1px solid #b0bec5;
-    border-radius: 3px;
-    color: #546e7a;
-    background: #eceff1;
-    cursor: pointer;
-}
-.temporal-period-btn:hover { background: #cfd8dc; }
-.temporal-period-chip {
+.temporal-period-field {
+    flex: 1;
+    min-width: 0;
     display: flex;
     align-items: center;
-    gap: 5px;
-    min-width: 0;
-    font-size: 0.7rem;
-    color: #37474f;
-    border: 1px solid var(--atlas-time);
-    border-radius: 10px;
-    padding: 0 4px 0 8px;
+    gap: 4px;
 }
-.temporal-period-chip[hidden] { display: none; }
-.temporal-period-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.temporal-period-remove { border: 0; background: none; padding: 0 3px; color: #546e7a; font-size: 0.9rem; line-height: 1.2; }
+.temporal-period-btn {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.7rem;
+    line-height: 1.2;
+    padding: 3px 7px;
+    border: 1px solid #b0bec5;
+    border-radius: 4px;
+    color: #546e7a;
+    background: #fff;
+    cursor: pointer;
+}
+.temporal-period-btn:hover { border-color: #78909c; }
+.temporal-period-value {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+    color: #263238;
+}
+.temporal-period-value.is-empty { color: #78909c; }
+.temporal-period-actions { display: flex; align-items: center; gap: 4px; font-size: 0.7rem; }
+.temporal-period-actions[hidden] { display: none; }
+.temporal-period-remove { border: 0; background: none; padding: 0 3px; color: #546e7a; font-size: 1rem; line-height: 1; }
 .temporal-period-panel {
     position: absolute;
+    z-index: 10;    /* above the slider's inputs (2, 3) and its drag band */
     top: 100%;
     left: -6px;
     right: -6px;

@@ -31,7 +31,9 @@ except ImportError:  # pragma: no cover
 BRONZE = {"_source": {"place_id": "po:p0bronze", "title": "Bronze Age Britain (ca. 2500 - ca. 800 BC/BCE)",
                       "ccodes": ["GB", "IE"]}, "_score": 2.0}
 TUDOR = {"_source": {"place_id": "po:p0tudor", "title": "Tudor", "ccodes": ["GB"]}, "_score": 1.0}
-BOUNDS = {"place:po:p0bronze": (-2500, -800), "place:po:p0tudor": (1485, 1603)}
+MIS = {"_source": {"place_id": "po:p0mis", "title": "MIS 56", "ccodes": []}, "_score": 0.5}
+BOUNDS = {"place:po:p0bronze": (-2500, -800), "place:po:p0tudor": (1485, 1603),
+          "place:po:p0mis": (-201300000, -145000001)}
 
 
 def _extend(ids, properties, **kwargs):
@@ -72,7 +74,7 @@ class AtlasPeriodTests(LiveServerTestCase):
         for target, kwargs in (
                 (POST, {"side_effect": Gateway(hits=[CLIO])}),
                 ("api.crc_client.requests.get", {"side_effect": lambda *a, **k: _Resp(200)}),
-                ("api.reconcile.crc_reconcile_search", {"return_value": [BRONZE, TUDOR]}),
+                ("api.reconcile.crc_reconcile_search", {"return_value": [BRONZE, TUDOR, MIS]}),
                 ("api.reconcile.crc_extend", {"side_effect": _extend})):
             p = patch(target, **kwargs)
             p.start()
@@ -111,13 +113,13 @@ class AtlasPeriodTests(LiveServerTestCase):
     def _state(self, page):
         return page.evaluate("""() => {
             const t = (id) => document.getElementById(id);
-            const chip = t('temporal_period_chip');
+            const value = t('temporal_period_value'), actions = t('temporal_period_actions');
             return {from: t('temporal_from_label').textContent, to: t('temporal_to_label').textContent,
                     fromSlider: t('temporal_from_slider').value, toSlider: t('temporal_to_slider').value,
                     mode: document.querySelector('#temporal_control .temporal-mode-toggle .btn.active')
                         .dataset.temporalMode,
-                    chip: chip.hidden ? null : chip.querySelector('.temporal-period-name').textContent,
-                    link: chip.querySelector('a') && chip.querySelector('a').href};
+                    chosen: value.classList.contains('is-empty') ? null : value.textContent,
+                    link: actions.querySelector('a') && actions.querySelector('a').href};
         }""")
 
     def _pick(self, page, label):
@@ -152,7 +154,7 @@ class AtlasPeriodTests(LiveServerTestCase):
         s = self._state(page)
         self.assertEqual((s["from"], s["to"], s["mode"]), ("2500 BCE", "800 BCE", "possibly"))
         self.assertEqual((s["fromSlider"], s["toSlider"]), ("-2000", "-800"))
-        self.assertTrue(s["chip"].startswith("Bronze Age Britain"))
+        self.assertTrue(s["chosen"].startswith("Bronze Age Britain"))
         self.assertEqual(s["link"], "https://n2t.net/ark:/99152/p0bronze")
         # The true years reach the search, beyond the slider's range.
         self.assertTrue(self._search_window(-2500, -800), self.searches)
@@ -161,32 +163,55 @@ class AtlasPeriodTests(LiveServerTestCase):
         # Removing the period brings the window back inside the slider.
         page.click(".temporal-period-remove")
         s = self._state(page)
-        self.assertEqual((s["from"], s["to"], s["chip"]), ("2000 BCE", "800 BCE", None))
+        self.assertEqual((s["from"], s["to"], s["chosen"]), ("2000 BCE", "800 BCE", None))
 
         # A mode already chosen is kept.
         page.click('[data-temporal-mode="definitely"]')
         self._pick(page, "Tudor")
         s = self._state(page)
-        self.assertEqual((s["from"], s["to"], s["mode"], s["chip"]), ("1485", "1603", "definitely", "Tudor"))
+        self.assertEqual((s["from"], s["to"], s["mode"], s["chosen"]), ("1485", "1603", "definitely", "Tudor"))
 
-        # Off keeps the chip; moving a handle ends the period.
+        # Off keeps the period; moving a handle ends the period.
         page.click('[data-temporal-mode="off"]')
-        self.assertEqual(self._state(page)["chip"], "Tudor")
+        self.assertEqual(self._state(page)["chosen"], "Tudor")
         page.click('[data-temporal-mode="possibly"]')
         page.evaluate("""() => { const s = document.getElementById('temporal_from_slider');
             s.value = 1500; s.dispatchEvent(new Event('input')); }""")
         s = self._state(page)
-        self.assertEqual((s["from"], s["to"], s["chip"]), ("1500", "1603", None))
+        self.assertEqual((s["from"], s["to"], s["chosen"]), ("1500", "1603", None))
 
         # So does locking to a year, and a period replaces a lock.
         self._pick(page, "Tudor")
         page.click("#temporal_lock_btn")
-        self.assertIsNone(self._state(page)["chip"])
+        self.assertIsNone(self._state(page)["chosen"])
         self._pick(page, "Tudor")
         self.assertFalse(page.evaluate(
             "document.getElementById('temporal_control').classList.contains('temporal-locked')"))
         self.assertEqual(self._state(page)["to"], "1603")
         self.assertEqual(self.errors, [])
+
+    def test_long_years_stay_in_the_box_and_the_list_is_on_top(self):
+        page = self._page("/atlas/", user=self.beta)
+        page.click("#temporal_period_btn")
+        page.fill("#temporal_period_input", "bro")
+        page.locator(".temporal-period-hit").first.wait_for(timeout=15000)
+        # Every point across the list belongs to the list, not to the slider under it.
+        covered = page.evaluate("""() => { const p = document.getElementById('temporal_period_panel');
+            const r = p.getBoundingClientRect(), bad = [];
+            for (let x = r.left + 12; x < r.right - 12; x += 8) for (let y = r.top + 6; y < r.bottom - 6; y += 4) {
+                const e = document.elementFromPoint(x, y); if (!p.contains(e)) bad.push(e && (e.id || e.className)); }
+            return bad.slice(0, 5); }""")
+        self.assertEqual(covered, [])
+        page.click(".temporal-period-hit:has-text('MIS 56')")
+        self.assertEqual(self._state(page)["mode"], "possibly", self.errors)
+        outside = page.evaluate("""() => { const box = document.getElementById('temporal_control').getBoundingClientRect();
+            return ['temporal_from_label', 'temporal_to_label', 'temporal_lock_btn', 'temporal_period_btn', 'temporal_period_actions']
+                .filter(id => { const r = document.getElementById(id).getBoundingClientRect();
+                                return r.left < box.left - 0.5 || r.right > box.right + 0.5; }); }""")
+        self.assertEqual(outside, [])
+        page.screenshot(path=os.path.join(SHOT_DIR, "period-long.png"))
+        from places.locus_recipe import YEAR_ABS_MAX
+        self.assertGreater(YEAR_ABS_MAX, 201300000)
 
     def test_phone_width(self):
         page = self._page("/atlas/", user=self.beta, width=390, height=844)

@@ -28,8 +28,8 @@ export function periodYears(p) {
  *
  * @param {object} callbacks
  * @param {(period: object) => void} callbacks.onPick — a period with at least one year
- * @param {() => void} callbacks.onRemove — the chip's remove button
- * @returns {{clear: () => void}} clear() drops the chip without calling back
+ * @param {() => void} callbacks.onRemove — the field's remove button
+ * @returns {{clear: () => void}} clear() empties the field without calling back
  */
 export function initPeriodPicker({ onPick, onRemove }) {
     const control = document.getElementById('temporal_control');
@@ -37,8 +37,10 @@ export function initPeriodPicker({ onPick, onRemove }) {
     const panel = document.getElementById('temporal_period_panel');
     const input = document.getElementById('temporal_period_input');
     const list = document.getElementById('temporal_period_results');
-    const chip = document.getElementById('temporal_period_chip');
-    if (!control || !openBtn || !panel || !input || !list || !chip) return { clear: () => {} };
+    const value = document.getElementById('temporal_period_value');
+    const actions = document.getElementById('temporal_period_actions');
+    if (!control || !openBtn || !panel || !input || !list || !value || !actions) return { clear: () => {} };
+    const placeholder = value.textContent;
 
     let results = [];
     let inFlight = null;
@@ -90,17 +92,25 @@ export function initPeriodPicker({ onPick, onRemove }) {
     };
     const debouncedSearch = debounce(search, 300);
 
-    const showChip = (p) => {
+    const show = (p) => {
         const href = String(p.uri || '').replace(/^http:\/\//, 'https://');
         const link = href.startsWith('https://')
             ? `<a href="${esc(href)}" target="_blank" rel="noopener" title="View this definition on PeriodO"><i class="fas fa-external-link-alt"></i></a>`
             : '';
-        chip.innerHTML = `<span class="temporal-period-name" title="${esc(p.label)} (${esc(periodYears(p))})">${esc(p.label)}</span>${link}
-            <button type="button" class="temporal-period-remove" aria-label="Remove the period">&times;</button>`;
-        chip.hidden = false;
+        value.textContent = p.label;
+        value.classList.remove('is-empty');
+        openBtn.title = `${p.label} (${periodYears(p)})`;
+        actions.innerHTML = `${link}<button type="button" class="temporal-period-remove" aria-label="Remove the period" title="Remove the period">&times;</button>`;
+        actions.hidden = false;
     };
 
-    const clear = () => { chip.hidden = true; chip.innerHTML = ''; };
+    const clear = () => {
+        value.textContent = placeholder;
+        value.classList.add('is-empty');
+        openBtn.removeAttribute('title');
+        actions.hidden = true;
+        actions.innerHTML = '';
+    };
 
     openBtn.addEventListener('click', () => setOpen(panel.hidden));
     input.addEventListener('input', debouncedSearch);
@@ -116,10 +126,10 @@ export function initPeriodPicker({ onPick, onRemove }) {
         const period = results[Number(hit.dataset.i)];
         if (!period) return;
         setOpen(false);
-        showChip(period);
+        show(period);
         onPick(period);
     });
-    chip.addEventListener('click', (e) => {
+    actions.addEventListener('click', (e) => {
         if (!e.target.closest('.temporal-period-remove')) return;
         clear();
         onRemove();
