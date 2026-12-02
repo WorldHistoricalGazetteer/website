@@ -887,6 +887,8 @@ function renderResults(data, fromStorage = false) {
             // /places/portal/<pid>/ renders the Postgres CloseMatch neighbours, which is
             // generally a narrower set. Changing it is a product decision, not a URL fix,
             // and it waits on Blocker 1.
+            // 2026-12-02 (place#365): the whg_id route is short-term only, so this link
+            // must stop using whg_id before that route closes.
             const id = $(this).data('whg-id') || $(this).data('pid');
             const path = $(this).data('whg-id') ? 'portal/' : 'detail';
             window.location.href = `/places/${id}/${path}`;

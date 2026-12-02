@@ -38,6 +38,11 @@ from django.urls import reverse
 
 SETTING = "V4_LANDING_ENABLED"
 
+# DIRECTION CHANGED 2026-12-02 (place#365, supersedes place#172): the whg_id
+# route is short-term only. Do NOT give /places/<whg_id>/portal/ a 301, and
+# revisit its redirect to a legacy locus before the switch is turned on. The
+# constant below also governs the pid routes, so the two may need separating.
+#
 # 302 (not cached) until the v4 release. The issue's "permanent redirects" (#172,
 # place#325) become 301 AT the release, by changing this one constant (it governs
 # every redirect in this module: the portal pid routes AND the whg_id portal ->

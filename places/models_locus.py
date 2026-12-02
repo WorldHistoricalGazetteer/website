@@ -1,6 +1,12 @@
 """The locus registry (place#172, place#325 Stage 4): an append-only binding of
 locus PIDs to the canonical bytes they name.
 
+DIRECTION CHANGED 2026-12-02 (place#365, supersedes place#172): the planned
+direction is to hold minted loci on Wikidata and retire this registry, subject
+to Wikidata accepting them. `whg_id` links are short-term only, so the "legacy"
+kind below carries no permanent promise. The text that follows describes the
+code as built (switched off on prod), including the guards it still enforces.
+
 A row is a permanent public obligation (place#172, "What we promise"):
 
 1. a PID is never reused for different bytes and never leaves the registry;

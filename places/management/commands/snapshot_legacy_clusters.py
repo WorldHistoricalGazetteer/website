@@ -9,6 +9,9 @@ whg_id to the places it united is unrecoverable. This command freezes it first.
 The result backs the `/entity/locus:<PID>` endpoint: a legacy identifier with no
 registry entry is resolved from here and minted as a frozen locus on demand.
 
+DIRECTION CHANGED 2026-12-02 (place#365): the `whg_id` route is maintained only
+in the short term, so the snapshot is not a permanent commitment.
+
 Read-only against Elasticsearch. Safe to re-run: rows are upserted on whg_id, so
 an interrupted run is resumed simply by running it again.
 

@@ -1,5 +1,9 @@
 """Canonical locus recipe: parse, canonicalise, encode, hash (place#172, place#325 Stage 1).
 
+Direction (2026-12-02, place#365, supersedes place#172): the recipe format is
+still wanted, but minted loci are proposed to live on Wikidata rather than in the
+WHG registry, and `whg_id` links are short-term only.
+
 A *locus* (place#172) is a frozen recipe: the retrieval spec that fetched a set of
 candidates, the literal clustering parameters the browser clusterer ran over them,
 and the member ids of the one cluster that was meant. Resolving a locus re-runs the

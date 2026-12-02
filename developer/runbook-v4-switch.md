@@ -6,6 +6,11 @@ notes, and the documentation repo (`origin/main` `32efe31`). Every row names its
 marks anything not checked against live state or code. Numbers are quoted only where a note recorded
 them, with that note's date. Re-measure them before acting.
 
+> **Direction changed 2026-12-02 (place#365, supersedes place#172).** `whg_id` links are short-term
+> only: the rows below that redirect `/places/<whg_id>/portal/` to a legacy locus, and any 301 for
+> that route, must be revisited before the switch. The WHG locus registry and minting are no longer
+> the planned direction.
+
 The legacy JSON API cutover has its own runbook, which this one does **not** repeat:
 docs repo `content/technical/apis.md`, sections **"At the v4 switch"** and **"Cutover runbook (WHG staff)"**
 (published at https://docs.whgazetteer.org/content/technical/apis.html). Step C4 below links to it.

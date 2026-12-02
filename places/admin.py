@@ -54,6 +54,7 @@ admin.site.register(PlaceDescription)
 admin.site.register(PlaceDepiction)
 
 
+# Direction changed 2026-12-02: see place#365 before extending the registry.
 # The locus registry (place#172, place#325 Stage 4). Append-only: the binding
 # columns are read-only here and the model refuses deletion. A row can undergo
 # only one-way changes, each through an action, never by editing the form:

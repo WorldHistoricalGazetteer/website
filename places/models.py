@@ -412,18 +412,21 @@ class LegacyUnionRecord(models.Model):
 
     Why this exists
     ---------------
-    `whg_id` was minted at index time (``maxID + 1``) and lived only in
-    Elasticsearch. It is nonetheless in public circulation — carried by Wikidata
-    property P13061, and dispensed for years by the portal's Permalink button
-    (retired 2026-08-04) — so we are obliged to keep resolving it indefinitely.
-    Once the legacy index is retired the mapping is unrecoverable at any price,
-    so it is captured here first.
+    DIRECTION CHANGED 2026-12-02 (place#365, supersedes place#172): WHG can
+    maintain the `whg_id` route only in the SHORT TERM (no closing date set yet).
+    `whg_id` links are not permanent, and this table is not a permanent
+    obligation. The proposal is to replace Wikidata's P13061 statements with
+    links to `/wikidata/Q<id>`. Do not build anything new on this table.
 
-    The upcoming `/entity/locus:<PID>` endpoint reads this table: a request for a
-    legacy `1[0-9]{7}` identifier that has no registry entry yet consults this
-    snapshot and mints a *frozen* locus — one carrying no recipe, because these
-    clusters came from the old pipeline rather than from the browser clusterer,
-    and so resolving to their captured membership rather than to a live query.
+    `whg_id` was minted at index time (``maxID + 1``) and lived only in
+    Elasticsearch. It is in public circulation — carried by Wikidata property
+    P13061, and dispensed for years by the portal's Permalink button (retired
+    2026-08-04). The mapping could not be recovered once the legacy index is
+    retired, so it was captured here.
+
+    The `/entity/locus:<PID>` endpoint (built under place#172, off on prod)
+    reads this table: a legacy `1[0-9]{7}` identifier with no registry entry is
+    minted from it as a *frozen* locus, with no recipe.
 
     Scale (measured on prod, 2026-08-04): the ES index holds 2,134,062 documents,
     but it is a parent/join structure — 2,101,316 parents carrying a `whg_id` and
@@ -452,8 +455,9 @@ class LegacyUnionRecord(models.Model):
     ----------
     * ``place_ids`` and ``titles`` are POSITIONALLY ALIGNED and always the same
       length. Use :attr:`members` rather than indexing them separately.
-    * Append-only. Rows are never edited or deleted: each is a permanent record
-      of what an identifier already in the wild was understood to mean.
+    * Append-only while it is kept: rows are never edited, because each records
+      what an identifier already in the wild was understood to mean. How long
+      the table is kept follows the closing date in place#365.
     """
 
     whg_id = models.BigIntegerField(primary_key=True)

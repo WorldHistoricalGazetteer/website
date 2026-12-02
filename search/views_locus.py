@@ -1,5 +1,8 @@
 """Minting a citable locus from the locus page (place#172, place#325 Stage 4).
 
+DIRECTION CHANGED 2026-12-02 (place#365): minting into the WHG registry is not
+the planned direction; the proposal is to mint on Wikidata. Not released.
+
 Routes (``search/urls_atlas.py``), live only when the v4 release switch is on
 (``places.v4_landing.v4_landing_enabled``), and then only for signed-in beta
 testers (ruling D1):

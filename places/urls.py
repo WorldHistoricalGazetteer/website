@@ -25,6 +25,7 @@ urlpatterns = [
     # With V4_LANDING_ENABLED on: the multi-pid portal keeps serving, labelled legacy;
     # the whg_id portal redirects to its frozen legacy locus when the snapshot holds it
     # (places/v4_landing.py, ruling 2026-10-21). Off: the legacy responses untouched.
+    # The whg_id route is short-term only and that ruling is to be revisited (place#365).
     path('portal/<str:encoded_ids>/', legacy_portal_view(views.PlacePortalView.as_view()),
          name='place-portal-multipid'),
     path('<int:whg_id>/portal/', portal_whg_id_view(views.PlacePortalView.as_view()), name='place-portal-whg-id'),

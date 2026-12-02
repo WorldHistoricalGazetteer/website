@@ -1,5 +1,11 @@
 """``/entity/locus:<PID>`` — dereferencing a locus (place#172, place#325 Stage 4).
 
+DIRECTION CHANGED 2026-12-02 (place#365, supersedes place#172): this route and
+the registry behind it are proposed for retirement in favour of loci held on
+Wikidata (`/wikidata/Q<id>`), and `whg_id` links are short-term only. The
+permanence wording in the responses below has NOT yet been revised; do not turn
+the release switch on without revisiting it.
+
 Routed in ``api/urls_root.py`` AHEAD of the generic ``entity/<entity_id>/``
 patterns, so ``place:`` (and every other object type in ``TYPE_MAP``) is
 served exactly as before; this module never sees them.

@@ -1,5 +1,11 @@
 """Minting and lookup for the locus registry (place#172, place#325 Stage 4).
 
+DIRECTION CHANGED 2026-12-02 (place#365, supersedes place#172): this registry is
+NOT the planned direction. The proposal is to hold minted loci on Wikidata and
+retire the registry, subject to Wikidata accepting them; if it refuses, the
+registry stays. `whg_id` links are short-term only, so legacy minting below will
+not be a permanent service. Check place#365 before extending any of this.
+
 Everything here is OFF unless the v4 release switch is on
 (``places.v4_landing.v4_landing_enabled``: ``V4_LANDING_ENABLED``; absent on
 prod): v4 changes nothing public until release.
