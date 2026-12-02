@@ -29,6 +29,25 @@ article and its one-paragraph extract (MediaWiki API, CC BY-SA 4.0, attributed i
 are taken in the first language of the list that has them. Items with no article in any listed
 language keep their Wikidata link only. Stage 1 (the ranking) does not depend on language, so it
 is cached on its own and a change of language costs only stage 2.
+**Date window** (place#325; Locus pages only, from the recipe's ``retrieval.temporal``). The
+Record page has no recipe and sends none, so its queries, cache keys and answers are as without
+this. With a window, stage 1 filters BEFORE ranking and cutting, on the item's own dates:
+
+* people: birth P569 / death P570. ``possibly`` = the life could overlap the window, a missing
+  end of it being assumed within ``LIFESPAN_YEARS`` of the other; ``definitely`` = the dated
+  span (or the single date) overlaps it;
+* events: P585 or P580, to P582. Both modes are the same test; ``undated`` cannot apply,
+  because an event is only found here if it carries a date;
+* archaeology: P571 / P580 (from) and P576 / P582 (until). ``possibly`` = nothing in those dates
+  rules the window out (a missing side is open); ``definitely`` = the dated span overlaps it.
+  Most sites carry none of these, so ``undated`` decides most of the answer. Period (P2348) and
+  culture (P2596) labels are NOT read as dates.
+
+Items with none of the dates are kept only when the recipe says ``undated``. Wikidata's query
+service numbers years astronomically (0 is 1 BCE, so 399 BCE reads -398) and recipes do not
+(-399): ``_rdf_year`` converts the window, ``_historical_year`` the years shown in a windowed
+answer. Nearby Wikipedia articles are a coordinate search and are never filtered by date.
+
 Ranked by Wikimedia sitelinks, a measure of how widely documented an item is, NOT importance.
 Cached 12 h per (kind, circle); failures are distinct statuses and never cached. Wikidata is CC0.
 """
@@ -71,6 +90,8 @@ KINDS = ("people", "archaeology", "events")
 QID_RE = re.compile(r"^Q[1-9][0-9]{0,11}$")
 _DATE = re.compile(r"^(-?)0*(\d{1,6})-")
 
+LIFESPAN_YEARS = 120     # "possibly": how far a missing birth or death may lie from the other
+
 STATUS_OK = "ok"
 STATUS_NO_LOCATION = "no_location"
 STATUS_TIMEOUT = "timeout"
@@ -91,6 +112,113 @@ class Circle:
     def as_dict(self) -> dict:
         return {"lon": self.lon, "lat": self.lat, "radius_km": self.radius_km,
                 "capped": self.capped, "points": self.points}
+
+
+@dataclass(frozen=True)
+class Window:
+    """A recipe's ``retrieval.temporal``: years as WHG writes them (-399 is 399 BCE)."""
+    start: "int | None" = None
+    end: "int | None" = None
+    mode: str = "possibly"
+    undated: bool = False
+
+    def as_dict(self) -> dict:
+        return {"start": self.start, "end": self.end, "mode": self.mode, "undated": self.undated}
+
+
+def parse_window(raw) -> "Window | None":
+    """``None`` (no window) or a validated ``Window``, by the recipe's own rules; raises
+    ``ValueError`` (``RecipeError``). Years are integers, so nothing else reaches a query."""
+    if raw is None:
+        return None
+    from places.locus_recipe import _parse_temporal
+    t = _parse_temporal(raw, "temporal")
+    return Window(t.get("start"), t.get("end"), t["mode"], bool(t.get("undated")))
+
+
+def _rdf_year(y: int) -> int:
+    """A WHG year as Wikidata's query service numbers it (it has a year 0, meaning 1 BCE)."""
+    return y + 1 if y < 0 else y
+
+
+def _historical_year(y):
+    """The reverse of ``_rdf_year``, for years read back from the query service."""
+    return y if y is None or y > 0 else y - 1
+
+
+def year_label(y: int) -> str:
+    return f"{-y} BCE" if y < 0 else str(y)
+
+
+def window_label(w: Window) -> str:
+    if w.start is None:
+        return f"up to {year_label(w.end)}"
+    if w.end is None:
+        return f"{year_label(w.start)} onwards"
+    if w.start == w.end:
+        return year_label(w.start)
+    return f"{year_label(w.start)}–{year_label(w.end)}"
+
+
+def date_filter_note(kind: str, w: Window) -> str:
+    """What the answer was filtered on, in words, for the modal."""
+    possibly = w.mode == "possibly"
+    head = f"Filtered by the recipe's date window: {window_label(w)}, “{w.mode}”. "
+    tail = " Years are used as Wikidata stores them, however approximate."
+    if kind == "events":
+        return (head + "Events whose date (point in time, or start to end) falls in or overlaps it; "
+                "“possibly” and “definitely” make no difference here. Only dated events "
+                "are searched, so none without a date is listed, whatever the recipe says about "
+                "undated records." + tail)
+    if kind == "people":
+        rule = (f"People whose lives could overlap it, going by their birth and death years; where only "
+                f"one of the two is recorded, the other is assumed to be within {LIFESPAN_YEARS} years of it."
+                if possibly else
+                "People whose recorded birth-to-death years overlap it or, where only one is recorded, "
+                "whose recorded year falls in it.")
+        none = "a birth or death year"
+    else:
+        rule = ("Sites whose inception, start, end or demolition years do not rule it out (a missing "
+                "side counts as open)." if possibly else
+                "Sites whose recorded years (inception or start, to end or demolition) overlap it or, "
+                "where only one side is recorded, whose recorded year falls in it.")
+        rule += " Period and archaeological-culture labels are not read as dates."
+        none = "any of those years"
+    kept = (f" Items without {none} are included, because the recipe includes undated records; "
+            "nothing shows that they belong to this period." if w.undated
+            else f" Items without {none} are left out.")
+    return head + rule + kept + tail
+
+
+def _date_filter(kind: str, w: Window) -> str:
+    """The SPARQL lines that restrict stage 1 to ``w``. Only integers are interpolated."""
+    start = None if w.start is None else _rdf_year(int(w.start))
+    end = None if w.end is None else _rdf_year(int(w.end))
+
+    def overlap(lo: str, hi: str) -> str:
+        parts = ([f"{lo} <= {end}"] if end is not None else []) + ([f"{hi} >= {start}"] if start is not None else [])
+        return " && ".join(parts)
+
+    # isLiteral: Wikidata's "unknown value" is a blank node, which is no date at all.
+    if kind == "events":
+        cond = overlap("YEAR(?when)", "COALESCE(YEAR(?until), YEAR(?when))")
+        return ("\n  OPTIONAL { ?item wdt:P582 ?until . FILTER(isLiteral(?until)) }\n"
+                f"  FILTER(isLiteral(?when) && {cond})")
+    first, last = (("wdt:P569", "wdt:P570") if kind == "people"
+                   else ("wdt:P571|wdt:P580", "wdt:P576|wdt:P582"))
+    lines = (f"\n  OPTIONAL {{ ?item {first} ?from . FILTER(isLiteral(?from)) }}\n"
+             f"  OPTIONAL {{ ?item {last} ?until . FILTER(isLiteral(?until)) }}\n")
+    if w.mode == "definitely":
+        cond = overlap("COALESCE(YEAR(?from), YEAR(?until))", "COALESCE(YEAR(?until), YEAR(?from))")
+    elif kind == "people":
+        cond = overlap(f"COALESCE(YEAR(?from), YEAR(?until) - {LIFESPAN_YEARS})",
+                       f"COALESCE(YEAR(?until), YEAR(?from) + {LIFESPAN_YEARS})")
+    else:                                   # archaeology, possibly: a missing side is open
+        cond = " && ".join(([f"(!BOUND(?from) || YEAR(?from) <= {end})"] if end is not None else [])
+                           + ([f"(!BOUND(?until) || YEAR(?until) >= {start})"] if start is not None else []))
+    if w.undated:
+        return lines + f"  FILTER((!BOUND(?from) && !BOUND(?until)) || ({cond}))"
+    return lines + f"  FILTER((BOUND(?from) || BOUND(?until)) && {cond})"
 
 
 def _haversine_km(lon1, lat1, lon2, lat2) -> float:
@@ -155,8 +283,10 @@ def _around(c: Circle, var: str) -> str:
             f'wikibase:radius "{c.radius_km:.1f}" }}')
 
 
-def build_query(kind: str, c: Circle) -> str:
-    """Stage 1 (ranking) for ``kind`` over circle ``c``. Nothing optional, no label service."""
+def build_query(kind: str, c: Circle, window: "Window | None" = None) -> str:
+    """Stage 1 (ranking) for ``kind`` over circle ``c``, no label service. Without ``window``
+    nothing is optional; with one, the item's dates are read and filtered here, so that the
+    ranking and the cut are over matching items only."""
     if kind not in KINDS:
         raise ValueError(f"unknown kind {kind!r}")
     if kind == "people":
@@ -167,7 +297,13 @@ def build_query(kind: str, c: Circle) -> str:
                 "  ?item wikibase:sitelinks ?sl .")
     else:
         body = (f"{_around(c, 'place')}\n  ?item wdt:P276 ?place ; (wdt:P585|wdt:P580) ?when ; wikibase:sitelinks ?sl .")
-    return f"SELECT DISTINCT ?item ?sl WHERE {{\n  {body}\n}}\nORDER BY DESC(?sl)\nLIMIT {ROW_LIMIT}"
+    select, order = "?item ?sl", "DESC(?sl)"
+    if window is not None:
+        body += _date_filter(kind, window)
+        if window.undated and kind != "events":     # dated matches are never cut to make room for undated ones
+            select += " ((BOUND(?from) || BOUND(?until)) AS ?dated)"
+            order = "DESC(?dated) DESC(?sl)"
+    return f"SELECT DISTINCT {select} WHERE {{\n  {body}\n}}\nORDER BY {order}\nLIMIT {ROW_LIMIT}"
 
 
 _DETAIL_OPTIONAL = {
@@ -179,7 +315,8 @@ _DETAIL_OPTIONAL = {
 _DETAIL_SELECT = {"people": "?start ?end ?bpLabel ?dpLabel", "archaeology": "", "events": "?start ?end ?pit"}
 
 
-def build_detail_query(kind: str, item_qids: list, langs: "list | None" = None) -> str:
+def build_detail_query(kind: str, item_qids: list, langs: "list | None" = None,
+                       window: "Window | None" = None) -> str:
     """Stage 2: label (in ``langs`` order), description, Wikipedia article in any of ``langs``,
     dates (and for people, the birth and death places) for the ranked items."""
     if kind not in KINDS:
@@ -193,9 +330,13 @@ def build_detail_query(kind: str, item_qids: list, langs: "list | None" = None) 
     # query service time out on 60 items (measured 2026-12-01); this form takes ~4 s.
     articles = " UNION ".join(f"{{ ?wp schema:about ?item ; schema:isPartOf <https://{lg}.wikipedia.org/> }}" for lg in langs)
     label_langs = ",".join(langs + ["mul"])
-    return (f"SELECT ?item ?itemLabel ?itemDescription ?wp {_DETAIL_SELECT[kind]} WHERE {{\n  VALUES ?item {{ {values} }}\n"
+    select, optional = _DETAIL_SELECT[kind], _DETAIL_OPTIONAL[kind]
+    if kind == "archaeology" and window is not None:      # show the years the filter read
+        select = "?start ?end"
+        optional = "OPTIONAL { ?item wdt:P571|wdt:P580 ?start } OPTIONAL { ?item wdt:P576|wdt:P582 ?end }"
+    return (f"SELECT ?item ?itemLabel ?itemDescription ?wp {select} WHERE {{\n  VALUES ?item {{ {values} }}\n"
             f"  OPTIONAL {{ {articles} }}\n"
-            f"  {_DETAIL_OPTIONAL[kind]}\n"
+            f"  {optional}\n"
             f'  SERVICE wikibase:label {{ bd:serviceParam wikibase:language "{label_langs}". }}\n}}')
 
 
@@ -306,7 +447,7 @@ def rank(kind: str, rows: list) -> tuple:
     return ordered[:MAX_ITEMS], len(rows) >= ROW_LIMIT, len(ordered) > MAX_ITEMS
 
 
-def decorate(ranked: list, rows: list, langs: "list | None" = None) -> tuple:
+def decorate(ranked: list, rows: list, langs: "list | None" = None, historical: bool = False) -> tuple:
     """``(items, unlabelled)``: the ranked items joined to stage 2's rows. An item whose
     label is only its own QID (no label in any asked language), or that stage 2 did not
     return, is counted, not shown. ``roles`` (people) reads ``born in X`` / ``died in Y``."""
@@ -328,11 +469,17 @@ def decorate(ranked: list, rows: list, langs: "list | None" = None) -> tuple:
                 role = f"{word} {place[:80]}"
                 if role not in d["roles"]:
                     d["roles"].append(role)
-        if d["start"] is None:
-            d["start"] = _year(_val(r, "start")) if _val(r, "start") else _year(_val(r, "pit"))
-        if d["end"] is None:
-            d["end"] = _year(_val(r, "end"))
+        start = _year(_val(r, "start")) if _val(r, "start") else _year(_val(r, "pit"))
+        end = _year(_val(r, "end"))
+        if historical:      # a windowed answer: the widest of the recorded years, not whichever row came first
+            d["start"] = min((y for y in (d["start"], start) if y is not None), default=None)
+            d["end"] = max((y for y in (d["end"], end) if y is not None), default=None)
+        else:
+            d["start"] = start if d["start"] is None else d["start"]
+            d["end"] = end if d["end"] is None else d["end"]
     items, unlabelled = [], 0
+    # a windowed answer numbers BCE years as the window does (see ``_rdf_year``)
+    shown = _historical_year if historical else (lambda y: y)
     for it in ranked:
         d = by.get(it["qid"], {})
         label = d.get("label") or ""
@@ -342,7 +489,7 @@ def decorate(ranked: list, rows: list, langs: "list | None" = None) -> tuple:
         items.append({"qid": it["qid"], "label": label[:200], "description": (d.get("description") or "")[:300],
                       "wikidata_url": f"https://www.wikidata.org/wiki/{it['qid']}", "wikipedia_url": d.get("wp"),
                       "sitelinks": it["sitelinks"], "roles": sorted(d.get("roles") or [])[:4],
-                      "start": d.get("start"), "end": d.get("end")})
+                      "start": shown(d.get("start")), "end": shown(d.get("end"))})
     return items, unlabelled
 
 
@@ -406,10 +553,12 @@ def add_extracts(items: list, deadline: "float | None" = None) -> bool:
     return ok
 
 
-def cache_key(kind: str, c: Circle, langs: "list | None" = None) -> str:
+def cache_key(kind: str, c: Circle, langs: "list | None" = None, window: "Window | None" = None) -> str:
     canon = f"v{CACHE_VERSION}|{kind}|{c.lon:.3f}|{c.lat:.3f}|{c.radius_km:.1f}"
     if langs is not None:
         canon += "|" + ",".join(langs)
+    if window is not None:
+        canon += f"|w:{window.start}:{window.end}:{window.mode}:{int(window.undated)}"
     return "wdrel:" + hashlib.sha256(canon.encode("utf-8")).hexdigest()
 
 
@@ -429,31 +578,35 @@ def _cache_set(key, value):
         pass
 
 
-def fetch_related(kind: str, c: "Circle | None", langs=None) -> dict:
+def fetch_related(kind: str, c: "Circle | None", langs=None, window: "Window | None" = None) -> dict:
     """The endpoint payload for one kind over circle ``c``. Never raises: every failure is a
     ``status`` the page words as what it is ("could not be reached" is not "none found")."""
     langs = parse_langs(langs)
     base = {"kind": kind, "source": "Wikidata (CC0)", "circle": c.as_dict() if c else None, "langs": langs}
     if kind not in KINDS:
         return {**base, "status": STATUS_UNAVAILABLE, "items": [], "detail": "unknown kind"}
+    if window is not None:
+        base["window"] = window.as_dict()
+        base["date_filter"] = date_filter_note(kind, window)
     if c is None:
         return {**base, "status": STATUS_NO_LOCATION, "items": []}
-    base["query_url"] = WDQS_UI + quote(build_query(kind, c), safe="")
-    hit = _cache_get(cache_key(kind, c, langs))
+    base["query_url"] = WDQS_UI + quote(build_query(kind, c, window), safe="")
+    hit = _cache_get(cache_key(kind, c, langs, window))
     if hit is not None:
         return {**base, **hit, "cached": True}
     try:
         import time
         deadline = time.monotonic() + TOTAL_BUDGET
-        stage1 = _cache_get(cache_key(kind, c))                 # language-free: shared by every language
+        ranked_key = cache_key(kind, c, window=window)
+        stage1 = _cache_get(ranked_key)                         # language-free: shared by every language
         if stage1 is None:
-            ranked, row_cap, item_cap = rank(kind, _run(build_query(kind, c), deadline))
+            ranked, row_cap, item_cap = rank(kind, _run(build_query(kind, c, window), deadline))
             stage1 = {"ranked": ranked, "row_cap": row_cap, "item_cap": item_cap}
-            _cache_set(cache_key(kind, c), stage1)
+            _cache_set(ranked_key, stage1)
         ranked = stage1["ranked"]
         if ranked:
-            rows = _run(build_detail_query(kind, [r["qid"] for r in ranked], langs), deadline)
-            items, unlabelled = decorate(ranked, rows, langs)
+            rows = _run(build_detail_query(kind, [r["qid"] for r in ranked], langs, window), deadline)
+            items, unlabelled = decorate(ranked, rows, langs, historical=window is not None)
             extracts_ok = add_extracts(items, deadline)
         else:
             items, unlabelled, extracts_ok = [], 0, True
@@ -463,7 +616,7 @@ def fetch_related(kind: str, c: "Circle | None", langs=None) -> dict:
     body = {"status": STATUS_OK, "items": items, "unlabelled_omitted": unlabelled,
             "truncated": bool(stage1["row_cap"] or stage1["item_cap"]), "shown_cap": MAX_ITEMS}
     if extracts_ok:
-        _cache_set(cache_key(kind, c, langs), body)             # a degraded answer is shown, not kept
+        _cache_set(cache_key(kind, c, langs, window), body)     # a degraded answer is shown, not kept
     return {**base, **body, "cached": False}
 
 

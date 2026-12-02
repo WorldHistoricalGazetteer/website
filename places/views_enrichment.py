@@ -321,6 +321,17 @@ def atlas_locus_environment(request):
     return JsonResponse(out)
 
 
+def _posted_window(request):
+    """``(window or None, error_response)``: the recipe's ``retrieval.temporal`` a locus page
+    posts beside its members, held to the recipe's own rules. Call after ``_posted_members``
+    (which has already checked that the body is a JSON object)."""
+    from places.wikidata_related import parse_window
+    try:
+        return parse_window(json.loads(request.body or b"{}").get("temporal")), None
+    except ValueError as e:
+        return None, JsonResponse({"error": "invalid temporal", "detail": str(e)[:200]}, status=400)
+
+
 @require_POST
 def atlas_locus_gloss(request):
     if not _beta(request.user):
@@ -329,12 +340,15 @@ def atlas_locus_gloss(request):
     members, err = _posted_members(request)
     if err:
         return err
+    window, err = _posted_window(request)
+    if err:
+        return err
     # Not sent off-site: the gloss keeps members mark_offsite withholds from EDOPS.
     # ``wikipedia``: links on posted wd: hits (none today: the gateway search model
     # drops ``links``; places.wikipedia_links). Beta-only endpoint, so a beta user's
     # visibility; if this ever becomes public it must take the Record path's rule.
     from places.wikipedia_links import wikipedia_payload
-    return JsonResponse({"gloss": build_gloss(members, kind="locus"),
+    return JsonResponse({"gloss": build_gloss(members, kind="locus", window=window),
                          "members": [_member_view(m) for m in members],
                          **wikipedia_payload(members, include_withheld=True)})
 
@@ -342,7 +356,8 @@ def atlas_locus_gloss(request):
 # ── Wikidata: people, archaeology, events (beta Record and Locus pages) ─────────────────
 # Beta only, on both pages, whatever the v4 release switch says: unlike the Record page's
 # gloss and environment, nothing here is public. Wikidata is sent one rounded coordinate and a radius, computed from
-# the members an anonymous visitor could see (``offsite_members``), as for EDOPS; nothing else.
+# the members an anonymous visitor could see (``offsite_members``), as for EDOPS; nothing else,
+# except that a Locus page's search also carries the recipe's date window (years, as integers).
 WIKIDATA_RATE = "30/min"
 
 
@@ -405,6 +420,9 @@ def atlas_locus_wikidata(request, kind):
     except (TypeError, ValueError, AttributeError):
         langs = None
     circle = wdr.circle_for_members(offsite_members(members))
-    if kind == wdr.NEARBY:
+    if kind == wdr.NEARBY:          # a coordinate search of Wikipedia: no date filter exists
         return JsonResponse(wdr.fetch_nearby(circle, wdr.parse_langs(langs)))
-    return JsonResponse(wdr.fetch_related(kind, circle, wdr.parse_langs(langs)))
+    window, err = _posted_window(request)
+    if err:
+        return err
+    return JsonResponse(wdr.fetch_related(kind, circle, wdr.parse_langs(langs), window=window))

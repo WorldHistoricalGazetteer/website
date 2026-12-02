@@ -6,6 +6,7 @@ endpoints). Wikidata is never called: ``_requests_transport`` is replaced by a r
 """
 import json
 from unittest.mock import patch
+from urllib.parse import unquote
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -402,3 +403,195 @@ class EndpointTests(TestCase):
     def test_record_missing_is_404(self):
         self.client.force_login(self.beta)
         self.assertEqual(self.client.get("/atlas/place/99999999/wikidata/people/").status_code, 404)
+
+
+# ── the recipe's date window (Locus pages) ───────────────────────────────────────────────
+
+EXAMPLE = {"start": 332, "end": 1010, "mode": "possibly", "undated": True}
+ATHENS = wdr.circle_for([(23.7275, 37.9838)])
+
+
+class WindowTests(SimpleTestCase):
+    def test_parse_window_keeps_to_the_recipes_rules(self):
+        self.assertIsNone(wdr.parse_window(None))
+        self.assertEqual(wdr.parse_window(EXAMPLE), wdr.Window(332, 1010, "possibly", True))
+        self.assertEqual(wdr.parse_window({"end": -399, "mode": "definitely"}),
+                         wdr.Window(None, -399, "definitely", False))
+        for bad in ({}, [], "332", {"mode": "possibly"}, {"start": 5, "end": 4, "mode": "possibly"},
+                    {"start": "332 } x", "mode": "possibly"}, {"start": 1.5, "mode": "possibly"},
+                    {"start": True, "mode": "possibly"}, {"start": 10 ** 9, "mode": "possibly"},
+                    {"start": 1, "mode": "maybe"}, {"start": 1}, {"start": 1, "mode": "possibly", "x": 1},
+                    {"start": 1, "mode": "possibly", "undated": "yes"}):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                wdr.parse_window(bad)
+
+    def test_without_a_window_the_queries_are_unchanged(self):
+        for kind in wdr.KINDS:
+            q = wdr.build_query(kind, ATHENS)
+            self.assertEqual(q, wdr.build_query(kind, ATHENS, None))
+            self.assertNotIn("YEAR(", q)
+            self.assertNotIn("OPTIONAL", q)
+            self.assertNotIn("?dated", q)
+        self.assertEqual(wdr.build_detail_query("archaeology", ["Q1"]),
+                         wdr.build_detail_query("archaeology", ["Q1"], ["en"], None))
+        self.assertNotIn("P571", wdr.build_detail_query("archaeology", ["Q1"]))
+
+    def test_every_part_of_the_window_is_part_of_the_cache_key(self):
+        windows = [None, wdr.Window(332, 1010, "possibly", True), wdr.Window(333, 1010, "possibly", True),
+                   wdr.Window(332, 1011, "possibly", True), wdr.Window(332, 1010, "definitely", True),
+                   wdr.Window(332, 1010, "possibly", False), wdr.Window(None, 1010, "possibly", True),
+                   wdr.Window(332, None, "possibly", True)]
+        for langs in (None, ["en"]):                                 # the ranking key and the answer key
+            keys = [wdr.cache_key("people", ATHENS, langs, w) for w in windows]
+            self.assertEqual(len(set(keys)), len(keys))
+            self.assertEqual(wdr.cache_key("people", ATHENS, langs), keys[0])
+
+    def test_people_possibly_assumes_a_lifespan_and_definitely_does_not(self):
+        possibly = wdr.build_query("people", ATHENS, wdr.Window(332, 1010, "possibly", False))
+        self.assertIn("wdt:P569 ?from", possibly)
+        self.assertIn("wdt:P570 ?until", possibly)
+        self.assertIn("COALESCE(YEAR(?from), YEAR(?until) - 120) <= 1010", possibly)
+        self.assertIn("COALESCE(YEAR(?until), YEAR(?from) + 120) >= 332", possibly)
+        self.assertIn("FILTER((BOUND(?from) || BOUND(?until)) &&", possibly)      # undated left out
+        definitely = wdr.build_query("people", ATHENS, wdr.Window(332, 1010, "definitely", False))
+        self.assertIn("COALESCE(YEAR(?from), YEAR(?until)) <= 1010", definitely)
+        self.assertNotIn("120", definitely)
+
+    def test_undated_is_kept_only_when_the_recipe_says_so_and_ranked_after_dated(self):
+        for kind in ("people", "archaeology"):
+            kept = wdr.build_query(kind, ATHENS, wdr.Window(332, 1010, "possibly", True))
+            self.assertIn("FILTER((!BOUND(?from) && !BOUND(?until)) ||", kept)
+            self.assertIn("ORDER BY DESC(?dated) DESC(?sl)", kept)
+            left = wdr.build_query(kind, ATHENS, wdr.Window(332, 1010, "possibly", False))
+            self.assertNotIn("!BOUND(?from) && !BOUND(?until)", left)
+            self.assertNotIn("?dated", left)
+
+    def test_archaeology_open_sides_and_events_dates(self):
+        a = wdr.build_query("archaeology", ATHENS, wdr.Window(332, 1010, "possibly", False))
+        self.assertIn("wdt:P571|wdt:P580 ?from", a)
+        self.assertIn("wdt:P576|wdt:P582 ?until", a)
+        self.assertIn("(!BOUND(?from) || YEAR(?from) <= 1010) && (!BOUND(?until) || YEAR(?until) >= 332)", a)
+        e = wdr.build_query("events", ATHENS, wdr.Window(332, 1010, "possibly", True))
+        self.assertIn("YEAR(?when) <= 1010 && COALESCE(YEAR(?until), YEAR(?when)) >= 332", e)
+        self.assertNotIn("!BOUND", e)                                            # no undated events
+        self.assertNotIn("?dated", e)
+        self.assertEqual(e, wdr.build_query("events", ATHENS, wdr.Window(332, 1010, "definitely", False)))
+        self.assertIn("P571", wdr.build_detail_query("archaeology", ["Q1"], ["en"],
+                                                     wdr.Window(1, 2, "possibly", False)))
+
+    def test_open_window_ends_add_no_condition(self):
+        q = wdr.build_query("people", ATHENS, wdr.Window(None, 1010, "definitely", False))
+        self.assertIn("<= 1010", q)
+        self.assertNotIn(">=", q)
+        q = wdr.build_query("people", ATHENS, wdr.Window(332, None, "definitely", False))
+        self.assertIn(">= 332", q)
+        self.assertNotIn("<=", q)
+
+    def test_bce_years_are_converted_to_the_query_services_numbering_and_back(self):
+        # Measured live 2026-12-02: Socrates died 399 BCE; the query service reads -398.
+        q = wdr.build_query("people", ATHENS, wdr.Window(-500, -399, "definitely", False))
+        self.assertIn("<= -398", q)
+        self.assertIn(">= -499", q)
+        ranked = [{"qid": "Q913", "sitelinks": 1}]
+        rows = [b("Q913", "Socrates", start="-0469-01-01T00:00:00Z", end="-0398-02-10T00:00:00Z")]
+        items, _ = wdr.decorate(ranked, rows, ["en"], historical=True)
+        self.assertEqual((items[0]["start"], items[0]["end"]), (-470, -399))
+        items, _ = wdr.decorate(ranked, rows, ["en"])                    # no window: as before
+        self.assertEqual((items[0]["start"], items[0]["end"]), (-469, -398))
+
+    def test_the_note_says_what_was_filtered_on(self):
+        note = wdr.date_filter_note("people", wdr.Window(-500, 1010, "possibly", True))
+        self.assertIn("500 BCE–1010", note)
+        self.assertIn("within 120 years", note)
+        self.assertIn("are included", note)
+        self.assertIn("left out", wdr.date_filter_note("archaeology", wdr.Window(1, 2, "definitely", False)))
+        events = wdr.date_filter_note("events", wdr.Window(1, 2, "possibly", True))
+        self.assertIn("make no difference", events)
+        self.assertIn("none without a date is listed", events)
+
+
+@override_settings(CACHES=LOCMEM)
+class WindowFetchTests(SimpleTestCase):
+    def setUp(self):
+        caches["default"].clear()
+
+    def fetch(self, fake, window, kind="people"):
+        with patch.object(wdr, "_requests_transport", side_effect=fake), \
+                patch.object(wdr, "_wp_transport", return_value=(200, json.dumps({"query": {"pages": []}}))):
+            return wdr.fetch_related(kind, ATHENS, window=window)
+
+    def test_a_windowed_answer_and_an_unwindowed_one_never_share_a_cache_entry(self):
+        f = Fake(RANK_ROWS, detail=DETAIL_ROWS)
+        plain = self.fetch(f, None)
+        dated = self.fetch(f, wdr.parse_window(EXAMPLE))
+        self.assertEqual((plain["cached"], dated["cached"], len(f.queries)), (False, False, 4))
+        self.assertNotIn("window", plain)
+        self.assertNotIn("date_filter", plain)
+        self.assertEqual(dated["window"], EXAMPLE)
+        self.assertIn("332–1010", dated["date_filter"])
+        self.assertIn("YEAR", f.queries[2])
+        self.assertIn("YEAR", unquote(dated["query_url"]))
+        again = self.fetch(f, wdr.parse_window(EXAMPLE))
+        self.assertEqual((again["cached"], len(f.queries)), (True, 4))
+
+    def test_a_timeout_with_a_window_is_a_timeout_and_still_says_what_was_asked(self):
+        class ReadTimeout(Exception):
+            pass
+        r = self.fetch(Fake(exc=ReadTimeout()), wdr.parse_window(EXAMPLE))
+        self.assertEqual((r["status"], r["items"]), ("timeout", []))
+        self.assertIn("date window", r["date_filter"])
+
+
+@override_settings(CACHES=LOCMEM)
+class WindowEndpointTests(TestCase):
+    MEMBERS = [{"place_id": "gn:1", "title": "Porto", "namespace": "gn", "repr_point": [-8.611, 41.15],
+                "temporal_range": [1100, 2000]}]
+
+    def setUp(self):
+        caches["default"].clear()
+        self.client.force_login(get_user_model().objects.create_user(
+            username="wd_w", email="wd_w@example.org", password="pw", given_name="W", surname="Beta",
+            role="beta_tester"))
+
+    def post(self, url, body, fake=None):
+        with patch.object(wdr, "_requests_transport", side_effect=fake or Fake([])), \
+                patch.object(wdr, "_wp_transport", return_value=(200, wp_pages(("A", 0.0)))):
+            return self.client.post(url, json.dumps(body), content_type="application/json")
+
+    def test_the_posted_window_filters_the_search_and_a_bad_one_is_refused(self):
+        f = Fake([])
+        r = self.post("/atlas/locus/wikidata/people/", {"members": self.MEMBERS, "temporal": EXAMPLE}, f)
+        self.assertEqual((r.status_code, r.json()["window"]), (200, EXAMPLE))
+        self.assertIn("YEAR(?from)", f.queries[0])
+        bad = Fake([])
+        r = self.post("/atlas/locus/wikidata/people/",
+                      {"members": self.MEMBERS, "temporal": {"start": "1} x", "mode": "possibly"}}, bad)
+        self.assertEqual((r.status_code, r.json()["error"], bad.queries), (400, "invalid temporal", []))
+        r = self.post("/atlas/locus/gloss/",
+                      {"members": self.MEMBERS, "temporal": {"start": 2, "end": 1, "mode": "possibly"}})
+        self.assertEqual(r.status_code, 400)
+
+    def test_nearby_is_not_filtered_by_date(self):
+        r = self.post("/atlas/locus/wikidata/nearby/", {"members": self.MEMBERS, "temporal": EXAMPLE})
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn("window", r.json())
+
+    def test_the_dates_card_keeps_the_searched_window_apart_from_the_records_dates(self):
+        def dates(body):
+            g = self.post("/atlas/locus/gloss/", body).json()["gloss"]
+            return g, next((x for x in g["facets"] if x["key"] == "dates"), None)
+        g, plain = dates({"members": self.MEMBERS})
+        self.assertNotIn("searched", plain)
+        self.assertNotIn("searched", g["facts"])
+        g2, windowed = dates({"members": self.MEMBERS, "temporal": EXAMPLE})
+        self.assertEqual(windowed["text"], plain["text"])                    # what the records say: unchanged
+        self.assertEqual(g2["sentences"], g["sentences"])
+        self.assertNotIn("332", windowed["text"])
+        self.assertEqual(windowed["searched"], "332 CE to 1010, “possibly” (anything a record's dates "
+                                               "do not rule out); undated records included.")
+        undated = [{k: v for k, v in self.MEMBERS[0].items() if k != "temporal_range"}]
+        _, none_dated = dates({"members": undated, "temporal": {"end": -399, "mode": "definitely"}})
+        self.assertEqual(none_dated["text"], "No date is known from the records.")
+        self.assertIn("up to 399 BCE", none_dated["searched"])
+        self.assertIn("not included", none_dated["searched"])
+        self.assertIsNone(dates({"members": undated})[1])                    # no window, no card: as before

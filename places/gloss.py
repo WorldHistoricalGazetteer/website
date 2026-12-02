@@ -56,6 +56,20 @@ def _span(s, e) -> str:
     return _year(s) if s == e else f"{_year(s)} to {_year(e)}"
 
 
+def _searched(window) -> str:
+    """A recipe's date window in words: what was SEARCHED for, never a date a record gives."""
+    if window.start is None:
+        span = f"up to {_year(window.end)}"
+    elif window.end is None:
+        span = f"{_year(window.start)} onwards"
+    else:
+        span = _span(window.start, window.end)
+    mode = ("anything a record's dates do not rule out" if window.mode == "possibly"
+            else "only what a record's dates attest")
+    undated = "undated records included" if window.undated else "undated records not included"
+    return f"{span}, “{window.mode}” ({mode}); {undated}."
+
+
 def _of(k: int, n: int) -> str:
     return "every record" if k == n and n > 1 else ("the record" if n == 1 else f"{k} of {n} records")
 
@@ -76,8 +90,12 @@ def _overlap(a, b) -> bool:
 
 
 def build_gloss(members: list, *, kind: str = "concordance", unresolved: int = 0,
-                truncated: bool = False) -> dict:
+                truncated: bool = False, window=None) -> dict:
     """``{"version", "kind", "n_records", "sentences", "unknown", "limits", "facts", "facets"}``.
+
+    ``window`` (a ``places.wikidata_related.Window``; locus pages whose recipe has a date
+    window): the ``dates`` facet is then always present and also carries ``searched``, kept
+    apart from ``text``, the dates the records themselves give. ``sentences`` is unaffected.
 
     ``facets`` (additive, place#325 Stage 5): ``[{"key", "title", "text", "items"?}]`` in
     ``FACET_KEYS`` order, one per aspect that has something to say; ``text`` is that
@@ -241,11 +259,15 @@ def build_gloss(members: list, *, kind: str = "concordance", unresolved: int = 0
         "Place types from WHG's search index are GeoNames feature classes only; other sources' types there are not "
         "yet readable (place#267).",
     ]
-    out["facets"] = _facets(said, items, out["unknown"])
+    searched = None
+    if window is not None:
+        searched = _searched(window)
+        out["facts"]["searched"] = window.as_dict()
+    out["facets"] = _facets(said, items, out["unknown"], searched=searched)
     return out
 
 
-def _facets(said: dict, items: dict, unknown: list) -> list:
+def _facets(said: dict, items: dict, unknown: list, searched: Optional[str] = None) -> list:
     """``build_gloss``'s ``facets``: the sentences already said, grouped by aspect."""
     out = []
     for key in FACET_KEYS:
@@ -254,11 +276,15 @@ def _facets(said: dict, items: dict, unknown: list) -> list:
                 out.append({"key": key, "title": FACET_TITLES[key], "text": "",
                             "items": [{"label": u} for u in unknown]})
             continue
-        if not said.get(key):
+        with_window = key == "dates" and searched
+        if not said.get(key) and not with_window:
             continue
-        f = {"key": key, "title": FACET_TITLES[key], "text": " ".join(said[key])}
+        f = {"key": key, "title": FACET_TITLES[key],
+             "text": " ".join(said.get(key) or []) or "No date is known from the records."}
         if items.get(key):
             f["items"] = items[key]
+        if with_window:
+            f["searched"] = searched
         out.append(f)
     return out
 

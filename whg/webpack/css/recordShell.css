@@ -168,6 +168,18 @@
 .rs-card.rs-icon-unknown, .rs-card.rs-icon-unknown .rs-card-title { color: var(--rs-muted); }
 i[class*="rs-icon-"] { color: var(--rs-accent); }
 
+/* the Dates card of a locus whose recipe has a date window: cited vs searched */
+.rs-facet-label {
+    font-size: .72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .03em;
+    color: var(--rs-muted);
+    margin: 0 0 .1rem;
+}
+.rs-facet-searched { border-top: 1px dashed var(--rs-border); padding-top: .45rem; }
+.rs-facet-searched > :last-child { margin-bottom: 0; }
+
 /* ── label/value rows ───────────────────────────────────────────────────────── */
 .rs-facts {
     display: grid;

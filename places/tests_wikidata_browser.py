@@ -153,6 +153,35 @@ class WikidataBrowserTests(base.EnrichmentBrowserTests):
         self.assertNotIn("Q64", "".join(t.queries)); self.assertNotIn("gn:1", "".join(t.queries))
         self.assertEqual(self.errors, [])
 
+    def test_locus_page_with_a_date_window_shows_it_and_filters_on_it(self):
+        from django.test import override_settings
+        from search.tests_locus import FakeGateway, SIMPLE, token
+        window = {"start": 332, "end": 1010, "mode": "possibly", "undated": True}
+        t = Fake(RANK_ROWS, detail=DETAIL_ROWS)
+        page = self.new_page()
+        with override_settings(CRC_GATEWAY_URL="http://gateway.invalid", CRC_GATEWAY_TIMEOUT=2), \
+                patch("api.crc_client.requests.post", side_effect=FakeGateway()), \
+                patch.object(wdr, "_requests_transport", side_effect=t), patch.object(wdr, "_wp_transport", side_effect=wp_fake), \
+                patch("api.edop_client._requests_transport", side_effect=RuntimeError("EDOPS not wanted")):
+            page.goto(f"{self.live_server_url}/atlas/locus/?r={token({**SIMPLE, 'temporal': window})}")
+            self.assertTrue(self.wait_for(page, "!!document.querySelector('[data-facet=\"dates\"] .rs-facet-searched')", 45000),
+                            f"errors={self.errors}")
+            card = page.evaluate("document.querySelector('[data-facet=\"dates\"]').innerText")
+            self.assertTrue(self.wait_for(page, "document.querySelectorAll('#locus_result .wd-open:not(:disabled)').length === 3", 10000))
+            page.click("#locus_result [data-wd-kind='people']")
+            self.assertTrue(self.wait_for(page, "window.__whgWikidata && window.__whgWikidata.people === 'ready'", 30000))
+            note = page.evaluate("document.querySelector('.wd-modal .wd-datefilter').innerText")
+            self.shot(page, "locus_wikidata_window", ".wd-modal .modal-content")
+            page.keyboard.press("Escape")
+            self.shot(page, "locus_dates_card", "[data-facet='dates']")
+            nearby = page.evaluate("(document.querySelector('#locus_elsewhere .wd-nearby-undated') || {}).innerText || ''")
+        self.assertIn("1200", card)                                  # the records' own dates...
+        self.assertIn("332 CE to 1010", card)                        # ...and, apart from them, the search
+        self.assertIn("332–1010", note)
+        self.assertIn("YEAR(?from)", t.queries[0])
+        self.assertIn("Not filtered by date", nearby)
+        self.assertEqual(self.errors, [])
+
     def test_buttons_follow_whether_the_group_has_a_location(self):
         from places.models import Place, PlaceName
         nowhere = Place.objects.create(title="Nowhere", src_id="N1", dataset=self.A.dataset, ccodes=["GB"])
@@ -183,6 +212,6 @@ class WikidataBrowserTests(base.EnrichmentBrowserTests):
 
 # Inherit the fixtures, not the base class's own tests (they would run a second time here).
 _OURS = {"test_people_modal_on_the_record_page", "test_locus_page_buttons_ask_about_the_wikidata_member_only", "test_language_preference_then_browser_languages_then_english", "test_nearby_articles_live_in_the_elsewhere_card_and_wait_for_a_click", "test_buttons_follow_whether_the_group_has_a_location",
-         "test_harness_can_fail"}
+         "test_harness_can_fail", "test_locus_page_with_a_date_window_shows_it_and_filters_on_it"}
 for _name in [n for n in dir(base.EnrichmentBrowserTests) if n.startswith("test_") and n not in _OURS]:
     setattr(WikidataBrowserTests, _name, None)

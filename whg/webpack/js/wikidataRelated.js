@@ -4,7 +4,9 @@
 // EDOPS Environment button. Each opens a modal listing what Wikidata holds about the Wikidata
 // record(s) in the group / cluster: people born or died there, archaeological sites in it, events
 // held there. The server (places/wikidata_related.py, places/views_enrichment.py) runs a fixed
-// SPARQL query per kind, sends Wikidata nothing but the QIDs, and caches the answer.
+// SPARQL query per kind, sends Wikidata nothing but the QIDs, and caches the answer. On a Locus
+// page whose recipe has a date window the search is filtered on it (data.window,
+// data.date_filter), and the modal says how.
 // Nothing is fetched until a button is clicked; a reopen never refetches.
 //
 // wikidataButtonsHTML(cls)                       the three buttons' markup
@@ -83,18 +85,23 @@ function dates(kind, it) {
         if (it.start == null) return '';
         return it.end != null && it.end !== it.start ? `${year(it.start)}–${year(it.end)}` : year(it.start);
     }
-    return '';
+    // archaeology: years come back only when the search was filtered by date
+    const bits = [];
+    if (it.start != null) bits.push(`from ${year(it.start)}`);
+    if (it.end != null) bits.push(`until ${year(it.end)}`);
+    return bits.join(' · ');
 }
 
 function roleChips(it) {
     return (it.roles || []).map((r) => `<span class="wd-role">${esc(r)}</span>`).join('');
 }
 
-function itemHTML(kind, it) {
+// windowed: the search was filtered by the recipe's dates, so an item without any is marked.
+function itemHTML(kind, it, windowed) {
     const wp = safeUrl(it.wikipedia_url);
     const wd = safeUrl(it.wikidata_url);
     const main = wp || wd;
-    const d = dates(kind, it);
+    const d = dates(kind, it) || (windowed && it.start == null && it.end == null ? 'no date in Wikidata' : '');
     const lg = wpLang(wp);
     const extract = it.extract
         ? `<div class="wd-extract">${esc(it.extract)}${/[.!?…。]$/.test(it.extract) ? '' : '…'}</div>` : '';
@@ -122,8 +129,11 @@ function sentence(kind, data) {
         case 'unavailable':
             return `Wikidata could not be reached${data.detail ? ` (${data.detail})` : ''}. This is not "none found". You can try again.`;
         case 'ok':
-            return `Wikidata lists no ${k.label.toLowerCase()} in this area. `
-                + 'That means none are recorded there, not that there were none.';
+            return data.window
+                ? `Wikidata lists no ${k.label.toLowerCase()} in this area that pass the date filter. `
+                    + 'That means none are recorded with such dates, not that there were none.'
+                : `Wikidata lists no ${k.label.toLowerCase()} in this area. `
+                    + 'That means none are recorded there, not that there were none.';
         default:
             return 'The answer could not be read.';
     }
@@ -140,14 +150,20 @@ function render(body, kind, data) {
     const area = c ? `Searched within ${c.radius_km} km of ${c.lat.toFixed(3)}, ${c.lon.toFixed(3)}: the extent of `
         + `${c.points} located record${c.points === 1 ? '' : 's'} plus a margin`
         + (c.capped ? `. The area was cut to ${c.radius_km} km, so records farther out are not covered` : '') + '.' : '';
-    let h = '';
+    const windowed = !!data.window;
+    // said above the list and above a failure alike: what the search was restricted to
+    let h = data.date_filter && data.status !== 'no_location'
+        ? `<p class="wd-datefilter small">${esc(data.date_filter)}</p>` : '';
     if (data.status !== 'ok' || !items.length) {
         const retry = ['timeout', 'busy', 'unavailable'].includes(data.status);
         h += `<p class="wd-status${retry ? ' wd-status-warn' : ''}">${esc(sentence(kind, data))}</p>`;
         if (retry) h += '<button type="button" class="btn btn-sm btn-outline-secondary wd-retry">Try again</button>';
     } else {
-        h += `<p class="small mb-2">${esc(k.blurb)} Most widely documented first.</p><ul class="wd-list">`
-            + items.map((it) => itemHTML(kind, it)).join('') + '</ul>';
+        const order = windowed && data.window.undated && kind !== 'events'
+            ? 'Dated matches first, then items with no date; each most widely documented first.'
+            : 'Most widely documented first.';
+        h += `<p class="small mb-2">${esc(k.blurb)} ${order}</p><ul class="wd-list">`
+            + items.map((it) => itemHTML(kind, it, windowed)).join('') + '</ul>';
         if (data.truncated) {
             h += `<p class="small text-muted mt-2 mb-0">Only the first ${items.length} are shown; Wikidata holds more. `
                 + 'Run the query on Wikidata to see them all.</p>';
@@ -267,7 +283,9 @@ export function bindWikidataButtons(scopeEl, fetchKind) {
 // ── Nearby Wikipedia articles (the Elsewhere panel) ───────────────────────────────────────────
 // A "Nearby on Wikipedia" block inside the Elsewhere card: Wikipedia's own coordinate search
 // around the same circle, summaries included. Asked only on click, like the buttons.
-// mountNearby(slotEl, fetchNearby) -> {setAvailable(bool, why)}; fetchNearby(langs) -> Promise<{ok,status,data}>.
+// mountNearby(slotEl, fetchNearby, {undatedSearch}) -> {setAvailable(bool, why)};
+// fetchNearby(langs) -> Promise<{ok,status,data}>. undatedSearch: the page's recipe has a date
+// window, which a coordinate search cannot apply, and the block says so.
 const NEARBY_WORDS = {
     no_location: 'None of the records here has a location, so there is no area to search. Nothing was looked up.',
     timeout: 'Wikipedia took too long to answer. That is not the same as "none found". You can try again.',
@@ -275,11 +293,13 @@ const NEARBY_WORDS = {
     unavailable: 'Wikipedia could not be reached. This is not "none found". You can try again.',
 };
 
-export function mountNearby(slotEl, fetchNearby) {
+export function mountNearby(slotEl, fetchNearby, { undatedSearch = false } = {}) {
     if (!slotEl || typeof fetchNearby !== 'function') return null;
     slotEl.innerHTML = '<h3 class="rs-card-subtitle"><i class="fa-brands fa-wikipedia-w rs-icon" aria-hidden="true"></i>Nearby on Wikipedia</h3>'
         + '<p class="small rs-muted mb-1">Articles Wikipedia places in the same area. Nothing is looked up until you ask, '
         + 'and then only a rounded location and a radius are sent.</p>'
+        + (undatedSearch ? '<p class="small rs-muted mb-1 wd-nearby-undated">Not filtered by date: the recipe\'s date '
+            + 'window does not apply here, so these may be from any period.</p>' : '')
         + '<button type="button" class="btn btn-sm btn-outline-secondary wd-nearby-show" aria-expanded="false">Show nearby articles</button>'
         + '<div class="wd-nearby-body mt-2" aria-live="polite"></div>';
     const button = slotEl.querySelector('.wd-nearby-show');

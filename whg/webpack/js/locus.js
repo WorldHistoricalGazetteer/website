@@ -261,11 +261,13 @@ function showWikipedia(data) {
     card.hidden = !box.innerHTML.trim() && !card.querySelector('.locus-nearby').childElementCount;
 }
 
-function describeCluster(members) {
+// ``temporal``: the recipe's date window (retrieval.temporal) or null. The Dates card shows
+// it beside the records' own dates, and the Wikidata searches are filtered on it.
+function describeCluster(members, temporal = null) {
     const about = document.getElementById('locus_about');
     const envSlot = document.getElementById('locus_environment_slot');
     if ((!about && !envSlot) || !Array.isArray(members) || !members.length) return;
-    const f = locusFetchers(members);
+    const f = locusFetchers(members, { temporal });
     if (about) {
         about.hidden = false;
         loadGlossCards(about.querySelector('.locus-about-body'), f.gloss, { kind: 'locus', cap: f.cap, onData: showWikipedia });
@@ -284,7 +286,7 @@ function describeCluster(members) {
         const located = members.some((m) => Array.isArray(m.repr_point) && m.repr_point.length === 2);
         const nearbySlot = document.querySelector('#locus_elsewhere .locus-nearby');
         if (nearbySlot && located) {
-            mountNearby(nearbySlot, (langs) => f.wikidata('nearby', langs));
+            mountNearby(nearbySlot, (langs) => f.wikidata('nearby', langs), { undatedSearch: !!temporal });
             document.getElementById('locus_elsewhere').hidden = false;
         }
         // Beta: People / Archaeology / Events from Wikidata, beside Environment.
@@ -320,7 +322,9 @@ async function resolve(root, recipe) {
     renderStoplist(out.stoplist);
     renderResult(recipe, data, out);
     // place#325: describe the selected cluster's current members (gloss now; EDOPS on click).
-    if (out.selection.cluster) describeCluster(out.selection.cluster.members || []);
+    if (out.selection.cluster) {
+        describeCluster(out.selection.cluster.members || [], (recipe.retrieval && recipe.retrieval.temporal) || null);
+    }
     const { fc, indexByPid } = hitsToFC(out.hits);
     const highlight = out.selection.cluster
         ? (out.selection.cluster.memberIds || []).map((id) => indexByPid.get(canonicalMemberId(id))).filter((i) => i != null)

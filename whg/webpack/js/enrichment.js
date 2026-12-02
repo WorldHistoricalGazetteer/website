@@ -132,8 +132,10 @@ function wikipediaLinksToPost(m) {
 }
 
 /** Locus page: POST the selected cluster's members (capped, slimmed) to the two locus
- * endpoints. ``cap`` is capPostedMembers' answer, for the "first 200 of N" note. */
-export function locusFetchers(members) {
+ * endpoints. ``cap`` is capPostedMembers' answer, for the "first 200 of N" note.
+ * ``temporal`` is the recipe's date window (or null): the gloss shows it and the Wikidata
+ * searches filter on it; EDOPS and Wikipedia's coordinate search are not sent it. */
+export function locusFetchers(members, { temporal = null } = {}) {
     const cap = capPostedMembers(Array.isArray(members) ? members : []);
     state.posted = { sent: cap.sent.length, total: cap.total, capped: cap.capped };
     const slim = cap.sent.map((m) => ({
@@ -141,15 +143,16 @@ export function locusFetchers(members) {
         names: m.names, types: m.types, ccodes: m.ccodes, temporal_range: m.temporal_range, timespans: m.timespans,
         links: wikipediaLinksToPost(m),
     }));
-    const post = (url) => () => getJSON(url, {
-        method: 'POST', body: JSON.stringify({ members: slim }),
+    const dated = temporal ? { temporal } : {};
+    const post = (url, extra = {}) => () => getJSON(url, {
+        method: 'POST', body: JSON.stringify({ members: slim, ...extra }),
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRFToken': window.csrfToken || '' },
     });
     const wikidata = (kind, langs = []) => getJSON(`/atlas/locus/wikidata/${encodeURIComponent(kind)}/`, {
-        method: 'POST', body: JSON.stringify({ members: slim, langs }),
+        method: 'POST', body: JSON.stringify({ members: slim, langs, ...(kind === 'nearby' ? {} : dated) }),
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRFToken': window.csrfToken || '' },
     });
-    return { gloss: post('/atlas/locus/gloss/'), environment: post('/atlas/locus/environment/'), wikidata, cap };
+    return { gloss: post('/atlas/locus/gloss/', dated), environment: post('/atlas/locus/environment/'), wikidata, cap };
 }
 
 // ── gloss ───────────────────────────────────────────────────────────────────
@@ -182,9 +185,15 @@ const FACET_ICONS = {
 
 function facetCard(f) {
     const [theme, icon] = FACET_ICONS[f.key] || ['unknown', 'fa-circle-info'];
+    // A recipe with a date window: what the records say and what was searched, labelled apart.
     const body = f.key === 'unknown'
         ? `<ul class="enr-unknown mb-0">${(f.items || []).map((i) => `<li>${esc(i.label)}</li>`).join('')}</ul>`
-        : `<p class="mb-0">${esc(f.text)}</p>`;
+        : f.searched
+            ? `<h4 class="rs-facet-label">In the member records</h4><p class="mb-2 rs-facet-cited">${esc(f.text)}</p>`
+              + `<div class="rs-facet-searched"><h4 class="rs-facet-label">Searched for by the recipe</h4>`
+              + `<p class="mb-1">${esc(f.searched)}</p>`
+              + `<p class="small text-muted mb-0">The window of the search, not a date any record gives.</p></div>`
+            : `<p class="mb-0">${esc(f.text)}</p>`;
     return `<div class="rs-card rs-facet rs-icon-${esc(theme)}" data-facet="${esc(f.key)}">
         <h3 class="rs-card-title"><i class="fa-solid ${esc(icon)} rs-icon" aria-hidden="true"></i>${esc(f.title)}</h3>
         ${body}</div>`;
