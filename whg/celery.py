@@ -36,6 +36,11 @@ app.conf.beat_schedule = {
         'task': 'datasets.tasks.sweep_index_pending',
         'schedule': crontab(minute='*/15'),
     },
+    # Automatic per-dataset ingestion: a no-op unless DATASET_AUTO_INGEST is set.
+    'sweep-dataset-ingestions-every-15-minutes': {
+        'task': 'datasets.sweep_dataset_ingestions',
+        'schedule': crontab(minute='*/15'),
+    },
     # place#338: prepare suggestions again for lifecycle datasets whose candidate pool is stale
     # (capped per sweep and per day: datasets/tasks_candidates.refresh_stale_suggestions).
     'refresh-stale-suggestions-daily': {

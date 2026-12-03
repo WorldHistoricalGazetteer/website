@@ -762,3 +762,29 @@ def remove_files(**kwargs):
 
 # place#338 (v4 reconciliation Phase 2): match candidates and the contributor feed.
 from datasets.models_matching import CandidateGeneration, MatchCandidate, RecordReviewState, RetractedLocation  # noqa: E402,F401
+
+
+class DatasetIngestion(models.Model):
+    """The latest request to add one dataset to, or remove it from, the v4 gazetteer list
+    (``datasets.ingest``). Holds the dataset id, not a foreign key: a retraction has to
+    outlive the dataset it retracts."""
+
+    ACTIONS = [("index", "index"), ("retract", "retract")]
+    STATUSES = [("pending", "pending"), ("done", "done"), ("partial", "partial"), ("failed", "failed")]
+
+    dataset_id = models.PositiveIntegerField(unique=True)
+    action = models.CharField(max_length=8, choices=ACTIONS)
+    status = models.CharField(max_length=8, choices=STATUSES, default="pending", db_index=True)
+    job_id = models.CharField(max_length=100, blank=True, default="")
+    detail = models.TextField(blank=True, default="")
+    stages = models.JSONField(default=dict, blank=True)
+    attempts = models.PositiveIntegerField(default=0)
+    requested_at = models.DateTimeField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "dataset_ingestion"
+        ordering = ["-requested_at"]
+
+    def __str__(self):
+        return f"{self.dataset_id} {self.action} {self.status}"

@@ -1,6 +1,6 @@
 from django.contrib import admin, messages
 from .forms import DatasetAdminForm
-from .models import Dataset, DatasetFile, Hit
+from .models import Dataset, DatasetFile, DatasetIngestion, Hit
 from guardian.admin import GuardedModelAdmin
 from persons.admin import ContributionInline
 
@@ -35,6 +35,29 @@ class DatasetAdmin(admin.ModelAdmin):
             messages.SUCCESS)
 admin.site.register(Dataset, DatasetAdmin)
 # admin.site.register(Dataset)
+
+class DatasetIngestionAdmin(admin.ModelAdmin):
+    """What happened to each automatic ingestion or retraction (datasets/ingest.py)."""
+    list_display = ('dataset_id', 'action', 'status', 'detail', 'requested_at', 'updated_at')
+    list_filter = ('status', 'action')
+    search_fields = ('dataset_id', 'detail')
+    readonly_fields = ('dataset_id', 'action', 'status', 'job_id', 'detail', 'stages', 'attempts',
+                       'requested_at', 'updated_at')
+    actions = ['retry']
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.action(description='Try again')
+    def retry(self, request, queryset):
+        from datasets import ingest
+        if not ingest.enabled():
+            self.message_user(request, 'DATASET_AUTO_INGEST is off', messages.ERROR)
+            return
+        for rec in queryset:
+            ingest.request(rec.dataset_id, rec.action)
+        self.message_user(request, f'{queryset.count()} requested again', messages.SUCCESS)
+admin.site.register(DatasetIngestion, DatasetIngestionAdmin)
 
 #class DatasetFileAdmin(admin.ModelAdmin):
 class DatasetFileAdmin(GuardedModelAdmin):

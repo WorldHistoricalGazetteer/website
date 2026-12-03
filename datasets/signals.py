@@ -218,6 +218,43 @@ def handle_status_change(sender, instance, **kwargs):
     #   logger.exception("Error occurred while sending dataset email")
 
 
+# Automatic ingestion (datasets/ingest.py). Both sides are read from the database, so an
+# in-memory change that is not part of this save is never acted on. Registered after the
+# handlers above: handle_status_change saves from inside pre_save, and that inner save
+# (update_fields=['volunteers']) touches none of the rule's fields.
+@receiver(pre_save, sender=Dataset)
+def note_ingestion_state(sender, instance, update_fields=None, **kwargs):
+    from datasets import ingest
+    if not ingest.enabled() or (update_fields and not set(update_fields) & set(ingest.RULE_FIELDS)):
+        return
+    instance._ingest_before = (ingest.rule_row(instance.pk) if instance.pk else None,)
+
+
+@receiver(post_save, sender=Dataset)
+def request_ingestion(sender, instance, **kwargs):
+    noted = instance.__dict__.pop("_ingest_before", None)
+    if noted is None:
+        return
+    from datasets import ingest
+    try:
+        with transaction.atomic():
+            ingest.on_saved(instance.pk, noted[0], ingest.rule_row(instance.pk))
+    except Exception:  # noqa: BLE001 - saving a dataset must not depend on this
+        logger.exception("ingestion trigger failed for dataset %s", instance.pk)
+
+
+@receiver(pre_delete, sender=Dataset)
+def request_retraction_on_delete(sender, instance, **kwargs):
+    from datasets import ingest
+    if not ingest.enabled():
+        return
+    try:
+        with transaction.atomic():
+            ingest.on_deleted(instance.pk, ingest.rule_row(instance.pk))
+    except Exception:  # noqa: BLE001
+        logger.exception("retraction trigger failed for deleted dataset %s", instance.pk)
+
+
 @receiver(pre_delete, sender=Dataset)
 def remove_files(**kwargs):
     ds_instance = kwargs.get('instance')

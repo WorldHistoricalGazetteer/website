@@ -1148,6 +1148,7 @@ class AuthorityDatasetsView(AuthenticatedAPIView):
         # place#310: a pending (non-public) dataset is listed only to its circle; the
         # indexing rebuild runs as staff and sees everything, as before.
         qs = qs.filter(visible_datasets_q(request.user))
+        from datasets.ingest import redistributable
 
         datasets = list(
             qs.annotate(place_count=Count("places", distinct=True))
@@ -1159,6 +1160,7 @@ class AuthorityDatasetsView(AuthenticatedAPIView):
                   # place#121: per-item "view at source" template — flows on to
                   # the registry (indexing whg-places sidecar → inventory push).
                   "web_item",
+                  "license__spdx_id",
               )
         )
 
@@ -1172,6 +1174,10 @@ class AuthorityDatasetsView(AuthenticatedAPIView):
                 and d.get("ds_status") in {"accessioning", "indexed"}
             ) or (d.get("lifecycle_state") == "published" and d.get("public") is True)
             d["dataset_status"] = "published" if published else "pending"
+            # The dataset's own licence: carried to its registry row, and the tiler
+            # withholds outlines unless redistribution is stated (never assumed).
+            d["license_spdx"] = d.pop("license__spdx_id")
+            d["redistributable"] = redistributable(d["license_spdx"])
 
         results = {"result": datasets}
         _log_json("GET /reconcile/authority-datasets response", results)

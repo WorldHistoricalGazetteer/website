@@ -87,6 +87,10 @@ CRC_GATEWAY_TIMEOUT = int(os.environ.get('CRC_GATEWAY_TIMEOUT') or globals().get
 # Per-dataset indexing trigger (place#334 phase 4). Empty = never call the gateway; datasets are
 # then indexed to 'pub' only. The bearer token comes from the REINGEST_DATASET_TOKEN env var.
 CRC_REINGEST_URL = os.environ.get('CRC_REINGEST_URL') or globals().get('CRC_REINGEST_URL', '')
+# Automatic ingestion into the v4 gazetteer list when a dataset starts to qualify, and
+# retraction when it is made private or deleted (datasets/ingest.py). Off unless set.
+DATASET_AUTO_INGEST = str(os.environ.get('DATASET_AUTO_INGEST')
+                          or globals().get('DATASET_AUTO_INGEST', '')).strip().lower() in ('1', 'true', 'yes')
 
 # Shared secret used to sign short-lived collab tokens for the Hocuspocus real-time service
 # (Workbench Phase 2, place#112). Same value is passed to the hocuspocus container via .env so it

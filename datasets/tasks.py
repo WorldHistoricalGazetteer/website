@@ -1569,6 +1569,8 @@ def finalise_task(dataset, user, test_mode, hit_summary, logger):
 from datasets.tasks_candidates import generate_candidates  # noqa: E402,F401
 # place#334 Phase 3: the editors' sample check (queue `recon`); imported for the same reason.
 from datasets.tasks_qc import qc_gateway_sample  # noqa: E402,F401
+# Automatic per-dataset ingestion (datasets/ingest.py); registered the same way.
+from datasets.tasks_ingest import drive_dataset_ingestion, sweep_dataset_ingestions  # noqa: E402,F401
 
 
 def _reingest_config():
@@ -1632,6 +1634,13 @@ def index_dataset_on_publish(dataset_id):
                         return {"status": "pending", "gateway": "superseded"}
                     Dataset.objects.filter(pk=ds.pk).update(
                         index_pending_since=None, index_job_id="", index_failure_reason="")
+                    from datasets import ingest
+                    if ingest.enabled():
+                        from datasets.tasks_ingest import stage_problems
+                        problems = stage_problems(body.get("stages"))
+                        if problems:
+                            logger.error("dataset %s is searchable but not fully ingested: %s",
+                                         ds.pk, "; ".join(problems))
                     return {"status": "indexed"}
                 if body.get("status") == "failed":
                     # Keep the gateway's reason for the status line; the next call starts a fresh job.
