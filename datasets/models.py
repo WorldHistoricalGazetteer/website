@@ -133,7 +133,10 @@ class Dataset(models.Model):
     index_failure_reason = models.CharField(max_length=40, blank=True, default="")
     featured = models.IntegerField(null=True, blank=True)  #
     core = models.BooleanField(default=False)  # e.g. tgn, geonames, physical geography
-    authority = models.BooleanField(default=False)  # eligible as an authority source for new ES indexes
+    # UNUSED for contributed data and no longer in the admin: "authority" means the large
+    # reference sources WHG selects, which are not Datasets. Selects nothing; the column
+    # is kept (no destructive migration). Ingestion rule: datasets/ingest.py.
+    authority = models.BooleanField(default=False)
     public = models.BooleanField(default=False)
     # Whether the dataset may be downloaded (any format/path). Set False for
     # very large bulk/authority datasets (e.g. TGN-derived) that should be

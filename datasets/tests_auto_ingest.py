@@ -35,7 +35,8 @@ class Base(LifecycleBase):
     def setUp(self):
         super().setUp()
         Dataset.objects.filter(pk=self.ds.pk).update(lifecycle_state=None, public=False,
-                                                     authority=False, ds_status="wd-complete")
+                                                     core=False, authority=False,
+                                                     ds_status="wd-complete")
         for target, name in ((tasks_ingest.drive_dataset_ingestion, "delay"),
                              (tasks_ingest.drive_dataset_ingestion, "apply_async"),
                              (tasks, "index_to_pub"), (tasks, "unindex_from_pub")):
@@ -65,21 +66,32 @@ class Base(LifecycleBase):
             id=f"whg:{self.ds.pk}", name="x", namespace="whg", entry_class="dataset", **kw)
 
     def qualify(self):
-        Dataset.objects.filter(pk=self.ds.pk).update(public=True, authority=True, ds_status="indexed")
+        Dataset.objects.filter(pk=self.ds.pk).update(public=True, ds_status="indexed")
 
 
 class RuleTests(Base):
-    def test_rule_matches_todays_criteria(self):
-        legacy = {"public": True, "authority": True, "ds_status": "indexed", "lifecycle_state": None}
-        for status in ("accessioning", "indexed"):
-            self.assertTrue(ingest.is_ingestable({**legacy, "ds_status": status}))
-        for change in ({"public": False}, {"authority": False}, {"ds_status": "wd-complete"},
-                       {"lifecycle_state": "accepted"}):
+    def test_public_and_not_core_whatever_authority_or_status_say(self):
+        legacy = {"public": True, "core": False, "lifecycle_state": None}
+        for extra in ({}, {"authority": False, "ds_status": "wd-complete"},
+                      {"authority": False, "ds_status": "uploaded"}, {"core": None}):
+            self.assertTrue(ingest.is_ingestable({**legacy, **extra}), extra)
+        for change in ({"public": False}, {"core": True},
+                       {"core": True, "authority": True}, {"lifecycle_state": "accepted"}):
             self.assertFalse(ingest.is_ingestable({**legacy, **change}), change)
-        v4 = {"public": True, "authority": False, "ds_status": "uploaded", "lifecycle_state": "published"}
+        v4 = {"public": True, "core": False, "lifecycle_state": "published"}
         self.assertTrue(ingest.is_ingestable(v4))
         self.assertFalse(ingest.is_ingestable({**v4, "public": False}))
         self.assertFalse(ingest.is_ingestable(None))
+
+    def test_the_queryset_filter_agrees_with_the_rule(self):
+        for public in (True, False):
+            for core in (True, False):
+                for state in (None, "published", "accepted"):
+                    Dataset.objects.filter(pk=self.ds.pk).update(
+                        public=public, core=core, lifecycle_state=state)
+                    listed = Dataset.objects.filter(ingest.eligible_q(), pk=self.ds.pk).exists()
+                    self.assertEqual(listed, ingest.is_ingestable(ingest.rule_row(self.ds.pk)),
+                                     (public, core, state))
 
     def test_redistribution_is_never_assumed(self):
         for spdx in ("CC-BY-4.0", "CC0-1.0", "ODbL-1.0", "custom-public-domain", "custom-ogl-yukon-2.0"):
@@ -92,7 +104,7 @@ class RuleTests(Base):
 class OffTests(Base):
     def test_off_records_queues_and_deletes_nothing(self):
         self.row()
-        self.save(public=True, authority=True, ds_status="indexed")
+        self.save(public=True)
         self.save(public=False)
         self.assertIsNone(self.rec())
         self.m_delay.assert_not_called()
@@ -108,41 +120,48 @@ class OffTests(Base):
 
 @override_settings(DATASET_AUTO_INGEST=True)
 class TriggerTests(Base):
-    def test_whichever_condition_comes_last_triggers(self):
-        orders = (("public", "authority", "ds_status"), ("authority", "ds_status", "public"),
-                  ("ds_status", "public", "authority"))
-        values = {"public": True, "authority": True, "ds_status": "accessioning"}
-        for order in orders:
-            Dataset.objects.filter(pk=self.ds.pk).update(public=False, authority=False,
-                                                         ds_status="wd-complete")
+    def test_becoming_public_triggers_whatever_authority_and_status_say(self):
+        for status in ("uploaded", "reconciling", "wd-complete", "accessioning"):
+            Dataset.objects.filter(pk=self.ds.pk).update(public=False, ds_status=status)
             DatasetIngestion.objects.all().delete()
-            for field in order[:-1]:
-                self.save(**{field: values[field]})
-                self.assertIsNone(self.rec(), (order, field))
-            self.save(**{order[-1]: values[order[-1]]})
-            self.assertEqual((self.rec().action, self.rec().status), ("index", "pending"), order)
+            self.m_delay.reset_mock()
+            self.save(public=True)
+            self.assertEqual((self.rec().action, self.rec().status), ("index", "pending"), status)
+            self.m_delay.assert_called_once_with(self.ds.pk)
 
-    def test_status_change_with_its_nested_save_triggers_once(self):
-        # handle_status_change saves from inside pre_save when ds_status becomes 'indexed'.
-        Dataset.objects.filter(pk=self.ds.pk).update(public=True, authority=True, ds_status="reconciling")
-        self.m_delay.reset_mock()
-        self.save(ds_status="indexed")
-        self.assertEqual(self.rec().action, "index")
-        self.m_delay.assert_called_once_with(self.ds.pk)
-
-    def test_update_fields_save_triggers(self):
-        Dataset.objects.filter(pk=self.ds.pk).update(public=True, authority=True, ds_status="reconciling")
-        ds = Dataset.objects.get(pk=self.ds.pk)
-        ds.ds_status = "indexed"
-        with self.captureOnCommitCallbacks(execute=True):
-            ds.save(update_fields=["ds_status"])
-        self.assertEqual(self.rec().action, "index")
-
-    def test_saving_an_already_qualifying_dataset_does_nothing(self):
-        self.qualify()
+    def test_ceasing_to_be_core_while_public_triggers(self):
+        Dataset.objects.filter(pk=self.ds.pk).update(public=True, core=True)
         self.save(title="Renamed")
         self.assertIsNone(self.rec())
+        self.save(core=False)
+        self.assertEqual(self.rec().action, "index")
+
+    def test_core_dataset_made_public_is_not_requested(self):
+        Dataset.objects.filter(pk=self.ds.pk).update(core=True)
+        self.save(public=True)
+        self.assertIsNone(self.rec())
+
+    def test_update_fields_save_triggers(self):
+        ds = Dataset.objects.get(pk=self.ds.pk)
+        ds.public = True
+        with self.captureOnCommitCallbacks(execute=True):
+            ds.save(update_fields=["public"])
+        self.assertEqual(self.rec().action, "index")
+
+    def test_saving_an_already_public_never_ingested_dataset_does_nothing(self):
+        Dataset.objects.filter(pk=self.ds.pk).update(public=True, ds_status="reconciling")
+        self.m_delay.reset_mock()
+        self.save()
+        self.save(title="Renamed")
+        self.save(authority=True)
+        self.save(ds_status="indexed")      # handle_status_change saves again from pre_save
+        self.save(ds_status="accessioning")
+        ds = Dataset.objects.get(pk=self.ds.pk)
+        with self.captureOnCommitCallbacks(execute=True):
+            ds.save(update_fields=["public"])
+        self.assertIsNone(self.rec())
         self.m_delay.assert_not_called()
+        self.assertEqual(tasks_ingest.sweep_dataset_ingestions.run(), {"checked": 0, "given_up": 0})
 
     def test_lifecycle_dataset_is_left_to_its_own_route(self):
         Dataset.objects.filter(pk=self.ds.pk).update(lifecycle_state="accepted")
@@ -151,7 +170,7 @@ class TriggerTests(Base):
 
     def test_embargoed_is_not_requested(self):
         self.row(status="embargoed")
-        self.save(public=True, authority=True, ds_status="indexed")
+        self.save(public=True)
         self.assertIsNone(self.rec())
 
     def test_made_private_retracts_and_removes_the_row(self):
@@ -162,19 +181,19 @@ class TriggerTests(Base):
         self.assertFalse(GazetteerRegistryEntry.objects.filter(id=f"whg:{self.ds.pk}").exists())
 
     def test_made_private_with_only_a_registry_row_retracts(self):
-        Dataset.objects.filter(pk=self.ds.pk).update(public=True)  # not qualifying
+        Dataset.objects.filter(pk=self.ds.pk).update(public=True, core=True)  # not qualifying
         self.save(public=False)
         self.assertIsNone(self.rec())  # nothing could be anywhere
-        Dataset.objects.filter(pk=self.ds.pk).update(public=True)
+        Dataset.objects.filter(pk=self.ds.pk).update(public=True, core=True)
         self.row()
         self.save(public=False)
         self.assertEqual(self.rec().action, "retract")
 
     def test_losing_eligibility_while_public_retracts_nothing(self):
-        # a new reconciliation task sets 'reconciling'; the dataset must not vanish
+        # marked core while public: left in place, nothing is withdrawn
         self.qualify()
         self.row()
-        self.save(ds_status="reconciling")
+        self.save(core=True)
         self.assertIsNone(self.rec())
         self.assertTrue(GazetteerRegistryEntry.objects.filter(id=f"whg:{self.ds.pk}").exists())
 

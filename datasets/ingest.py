@@ -3,11 +3,14 @@
 Off unless ``settings.DATASET_AUTO_INGEST`` is true: with it off nothing here records,
 queues or deletes anything.
 
-A dataset belongs in the gateway index when ``is_ingestable`` says so: today's rule
-(``AuthorityDatasetsView`` and indexing ``processing.whg_selection``), not a wider one.
-The signals in ``datasets.signals`` act on a *change* of that answer, so whichever
-condition becomes true last is the one that triggers, and saving a dataset that already
-qualified does nothing (existing datasets are never swept in).
+A contributed dataset belongs in the gateway index when it is public and not ``core``,
+or, once on the v4 lifecycle, published and public (``is_ingestable``; the same rule as
+indexing ``processing.whg_selection``). ``Dataset.authority`` plays no part: "authority"
+means the large reference sources WHG itself selects, never contributed data.
+
+The signals in ``datasets.signals`` act only on a *change* of that answer, from no to
+yes: saving a dataset that already qualified does nothing, so existing public datasets
+are never swept in. ``manage.py ingest_dataset`` asks for one of those by hand.
 
 Every request leaves a ``DatasetIngestion`` row (listed in the admin), which
 ``datasets.tasks_ingest`` drives to ``done``, ``partial`` or ``failed``. One dataset at a
@@ -24,8 +27,7 @@ from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
-INGESTABLE_DS_STATUSES = ("accessioning", "indexed")
-RULE_FIELDS = ("public", "authority", "ds_status", "lifecycle_state")
+RULE_FIELDS = ("public", "core", "lifecycle_state")
 
 INDEX, RETRACT = "index", "retract"
 
@@ -46,8 +48,15 @@ def is_ingestable(row):
     state = row.get("lifecycle_state")
     if state:
         return state == "published" and bool(row.get("public"))
-    return bool(row.get("public") and row.get("authority")
-                and row.get("ds_status") in INGESTABLE_DS_STATUSES)
+    return bool(row.get("public") and row.get("core") is not True)
+
+
+def eligible_q():
+    """``is_ingestable`` as a queryset filter. A v4 dataset is listed whatever ``core``
+    says, as before."""
+    from django.db.models import Q
+    legacy = Q(lifecycle_state__isnull=True) | Q(lifecycle_state="")
+    return (legacy & Q(public=True) & ~Q(core=True)) | Q(lifecycle_state="published", public=True)
 
 
 def rule_row(pk):

@@ -1112,18 +1112,16 @@ class SuggestPropertyView(AuthenticatedAPIView):
 class AuthorityDatasetsView(AuthenticatedAPIView):
     """Discovery endpoint for the indexing rebuild's ``whg-places.py``.
 
-    Default behaviour (back-compat) returns only ``authority=True``
-    datasets. The indexing rebuild also needs ``ds_status`` + ``public`` +
-    ``description`` + ``owner_user_id`` per entry so it can derive the
-    ``dataset_status`` / ``dataset_id`` fields written into every staged
-    place doc (see ``../indexing/developer/plan-ingestionRebuild.execution.md``
-    Batch 4c Phase 4).
+    (The name is historical; the URL is unchanged.) By default lists the contributed
+    datasets that belong in the index (``datasets.ingest.eligible_q``): public and not
+    ``core``, or published on the v4 lifecycle. ``Dataset.authority`` selects nothing;
+    it is still returned so the response keeps its shape.
 
-    Pass ``?include_pending=true`` to also enumerate datasets that are NOT
-    ``authority=True`` but are eligible for the WHG ingestion path under
-    ``dataset_status='pending'``. The eligibility rule for pending entries
-    is ``ds_status not in {'seed', 'format_error'}`` so half-uploaded /
-    invalid datasets stay out of the index.
+    Pass ``?include_pending=true`` to also enumerate datasets that are not eligible but
+    may be staged as ``dataset_status='pending'``: ``ds_status not in {'seed',
+    'format_error'}`` so half-uploaded / invalid datasets stay out of the index.
+
+    An embargoed dataset is never reported ``published``.
     """
 
     def get(self, request, *args, **kwargs):
@@ -1134,28 +1132,23 @@ class AuthorityDatasetsView(AuthenticatedAPIView):
             "include_pending", ""
         ).lower() in ("1", "true", "yes")
 
+        from api.models import GazetteerRegistryEntry
+        from datasets.ingest import eligible_q, enabled as ingest_on, is_ingestable, redistributable
+
+        # place#334: a dataset published under the v4 lifecycle is always listed.
+        wanted = eligible_q() | models.Q(lifecycle_state="published")
         if include_pending:
-            qs = Dataset.objects.filter(
-                models.Q(authority=True)
-                | (~models.Q(ds_status__in=("seed", "format_error")))
-            )
-        else:
-            qs = Dataset.objects.filter(authority=True)
-        # place#334: a dataset published under the v4 lifecycle is listed whether or not it is
-        # an authority, so the indexing side can select it (lifecycle_state is NULL for every
-        # v3-era dataset: no backfill).
-        qs = qs | Dataset.objects.filter(lifecycle_state="published")
+            wanted |= ~models.Q(ds_status__in=("seed", "format_error"))
+        qs = Dataset.objects.filter(wanted)
         # place#310: a pending (non-public) dataset is listed only to its circle; the
         # indexing rebuild runs as staff and sees everything, as before.
         qs = qs.filter(visible_datasets_q(request.user))
-        from datasets.ingest import enabled as ingest_on, redistributable
-
         datasets = list(
             qs.annotate(place_count=Count("places", distinct=True))
               .order_by("id")
               .values(
                   "id", "title", "label", "description",
-                  "ds_status", "public", "authority", "lifecycle_state",
+                  "ds_status", "public", "core", "authority", "lifecycle_state",
                   "owner_id", "place_count",
                   # place#121: per-item "view at source" template — flows on to
                   # the registry (indexing whg-places sidecar → inventory push).
@@ -1164,15 +1157,12 @@ class AuthorityDatasetsView(AuthenticatedAPIView):
               )
         )
 
-        # Add a derived ``dataset_status`` so callers don't have to
-        # re-implement the (authority/public/ds_status) → published|pending
-        # mapping. The ingestion rebuild's whg-places.py reads this.
+        # Add a derived ``dataset_status`` so callers don't have to re-implement the
+        # published|pending rule. The ingestion rebuild's whg-places.py reads this.
+        embargoed = set(GazetteerRegistryEntry.objects.filter(status="embargoed")
+                        .values_list("id", flat=True))
         for d in datasets:
-            published = (
-                d.get("authority") is True
-                and d.get("public") is True
-                and d.get("ds_status") in {"accessioning", "indexed"}
-            ) or (d.get("lifecycle_state") == "published" and d.get("public") is True)
+            published = is_ingestable(d) and f"whg:{d['id']}" not in embargoed
             d["dataset_status"] = "published" if published else "pending"
             # The dataset's own licence: carried to its registry row, and the tiler
             # withholds outlines unless redistribution is stated (never assumed).

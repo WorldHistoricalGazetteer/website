@@ -748,10 +748,11 @@ def authority_datasets_schema():
     return build_schema_view(
         methods={"get": True},
         tags=["Reconciliation API"],
-        summary="List authority datasets",
+        summary="List contributed datasets for indexing",
         description=(
-            "Returns datasets flagged as authority sources for the new search indexes, "
-            "including dataset id, title, and place count."
+            "Returns the contributed datasets that belong in the search indexes (public and "
+            "not core, or published through review), including dataset id, title, and place "
+            "count. The name of the endpoint is historical."
         ),
         parameters=[
             OpenApiParameter(
@@ -763,7 +764,7 @@ def authority_datasets_schema():
             ),
         ],
         responses={
-            200: OpenApiResponse(description="A list of authority datasets."),
+            200: OpenApiResponse(description="A list of contributed datasets."),
             401: OpenApiResponse(description="Authentication failed"),
         },
     )

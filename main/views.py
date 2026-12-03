@@ -1458,7 +1458,7 @@ def _contributed_coverage():
     from django.db import connection
     import math
     try:
-        contributed = 'd.public AND d.core IS NOT TRUE AND d.authority IS NOT TRUE'
+        contributed = 'd.public AND d.core IS NOT TRUE'
         with connection.cursor() as cur:
             # (dataset, country) record counts — ~1,800 rows, so the rollups below are
             # done in Python rather than as repeated DISTINCT aggregates in the DB.
@@ -1557,7 +1557,7 @@ def _contributed_coverage():
         no_data = sorted((names.get(c) or c) for c in country_region if c not in covered)
         data = {
             'datasets': Dataset.objects.filter(
-                public=True, core=False, authority=False).count(),
+                public=True, core=False).count(),
             'datasets_with_places': datasets_with_places,
             'records': total_records,
             'no_country': no_country,
