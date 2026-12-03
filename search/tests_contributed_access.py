@@ -189,6 +189,32 @@ class ContributedAccessBase(AtlasTestBase):
         return self.client.get("/atlas/geometry/", {"id": pid})
 
 
+def _prefix_tolerant_post(url, json=None, **kwargs):
+    """As the real gateway: ``place:<id>`` is accepted and means ``<id>``."""
+    ids = [i[len("place:"):] if i.startswith("place:") else i for i in (json or {}).get("ids") or []]
+    return _fake_gateway_post(url, json={**(json or {}), "ids": ids}, **kwargs)
+
+
+class EntityFormIdTests(ContributedAccessBase):
+    """``/atlas/place/`` with the ``place:`` entity form of an id gets the same decision as
+    the bare form."""
+
+    def test_prefix_does_not_skip_the_visibility_check(self):
+        self.client.force_login(self.staff)
+        private, public = self.pid(self.plain_private), self.pid(self.public_ok)
+        with patch(POST, side_effect=_prefix_tolerant_post):
+            self.assertEqual(self.client.get("/atlas/place/", {"id": "place:" + private}).status_code, 200)
+        self.client.force_login(self.owner)    # a beta tester outside that dataset
+        with patch(POST, side_effect=_prefix_tolerant_post) as post:
+            for form in (private, "place:" + private):
+                with self.subTest(form=form):
+                    self.assertEqual(self.client.get("/atlas/place/", {"id": form}).status_code, 404)
+            post.assert_not_called()
+            response = self.client.get("/atlas/place/", {"id": "place:" + public})
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(response.json()["place_id"], public)
+
+
 class GrantTests(ContributedAccessBase):
     def test_signature_matches_the_pinned_vector(self):
         pid, expires, expected = GRANT_VECTOR

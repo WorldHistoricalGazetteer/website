@@ -402,6 +402,45 @@ class PublicReferenceTests(PublicBase):
 
 
 @override_settings(ATLAS_PUBLIC=True)
+class InFlightCapTests(PublicBase):
+    """Only so many public requests may wait on the gateway at once; beta users are exempt."""
+
+    def test_full_slots_refuse_public_callers_only_and_are_released(self):
+        from search.atlas_access import PUBLIC_MAX_IN_FLIGHT, public_slot
+        held = [public_slot() for _ in range(PUBLIC_MAX_IN_FLIGHT)]
+        self.assertEqual([slot.__enter__() for slot in held], [None] * PUBLIC_MAX_IN_FLIGHT)
+        try:
+            refused = self.search()
+            self.assertEqual(refused.status_code, 429)
+            self.assertIn("Retry-After", refused)
+            period = self.client.get("/reconcile/periods/suggest", {"q": "ming"})
+            self.assertEqual(period.status_code, 429)
+            self.assertEqual(self.gateway.calls, 0)
+            self.client.force_login(self.beta)
+            self.assertEqual(self.search().status_code, 200)
+            self.client.logout()
+        finally:
+            for slot in held:
+                slot.__exit__(None, None, None)
+        # released, including after a view that raises
+        for _ in range(PUBLIC_MAX_IN_FLIGHT + 1):
+            self.assertEqual(self.search().status_code, 200)
+        with patch("search.views._withhold_hidden_dataset_scope", side_effect=RuntimeError("x")):
+            for _ in range(PUBLIC_MAX_IN_FLIGHT + 1):
+                with self.assertRaises(RuntimeError):
+                    self.search()
+        self.assertEqual(self.search().status_code, 200)
+
+    def test_gb_is_not_named_when_embargo_forces_a_scope(self):
+        GazetteerRegistryEntry.objects.update_or_create(
+            id="gb", defaults={"name": "gb", "namespace": "gb", "entry_class": "authority",
+                               "status": "published"})
+        self.search()
+        self.assertIn(OPEN, self.gateway.bodies[-1]["namespaces"])
+        self.assertNotIn("gb", self.gateway.bodies[-1]["namespaces"])
+
+
+@override_settings(ATLAS_PUBLIC=True)
 class ThrottleTests(PublicBase):
     def rates(self, caller, total):
         return {k: (caller, total) for k in ("search", "place", "boundaries", "geometry", "periods")}

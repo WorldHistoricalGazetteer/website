@@ -53,7 +53,7 @@ from .schemas import reconcile_schema, propose_properties_schema, suggest_entity
     authority_datasets_schema
 from .serializers_api import PeriodPreviewSerializer
 
-from search.atlas_access import atlas_public, public_throttle
+from search.atlas_access import atlas_public, public_slot, public_throttle
 from api.throttling import consume_query_budget, throttle_message
 
 logger = logging.getLogger('reconciliation')
@@ -716,6 +716,11 @@ class PeriodSuggestView(APIView):
                 return refused
             if 'po' in hidden_namespaces(request.user, request):
                 return JsonResponse({'result': []})
+            with public_slot() as busy:
+                return busy if busy is not None else self._suggest(request, public)
+        return self._suggest(request, public)
+
+    def _suggest(self, request, public):
 
         raw_cc = request.GET.get('ccodes', '') or ''
         ccodes = [c for c in (parse_delimited_param(raw_cc, upper=True) or []) if len(c) == 2]

@@ -14,7 +14,7 @@ from django.views.generic.base import TemplateView
 from api.reconcile import DOCS_URL
 from api.dataset_access import es_apply_visibility, hidden_datasets, visible_dataset_pks, visible_places_q
 from search.atlas_access import (PUBLIC_MAX_OFFSET, PUBLIC_MAX_SIZE, atlas_endpoint, atlas_open_to,
-                                 atlas_public, hidden_namespaces, is_beta)
+                                 atlas_public, cached_health, hidden_namespaces, is_beta)
 from elastic.health import index_available
 from areas.models import Area
 from collection.models import Collection
@@ -521,6 +521,9 @@ def atlas_status(request):
     if not (request.user.is_authenticated or atlas_public()):
         return JsonResponse({"gateway": False})
     from api.crc_client import crc_health
+    if not is_beta(request.user) and atlas_public():
+        return JsonResponse({"gateway": cached_health(
+            lambda: crc_health(user=request.user, allow_anonymous=True))})
     return JsonResponse({"gateway": bool(crc_health(user=request.user, allow_anonymous=atlas_public()))})
 
 
@@ -646,7 +649,9 @@ def _withhold_embargoed_scope(options, user):
             from api.models import GazetteerRegistryEntry
             known = set(GazetteerRegistryEntry.objects.exclude(namespace="")
                         .values_list("namespace", flat=True))
-            options["namespaces"] = sorted((known | {"whg"}) - hidden)
+            # "gb" is left out because the gateway leaves it out of an unscoped search itself
+            # (place#294); naming it would put it in.
+            options["namespaces"] = sorted((known | {"whg"}) - hidden - {"gb"})
         return None
     kept = [n for n in requested if str(n).strip().split(":", 1)[0].lower() not in hidden]
     if len(kept) == len(requested):
