@@ -308,6 +308,15 @@ class DiscoveryLicenceTests(Base):
         self.assertEqual(r.status_code, 200, r.content[:200])
         return {d["id"]: d for d in json.loads(r.content)["result"]}[self.ds.pk]
 
+    @override_settings(DATASET_AUTO_INGEST=False)
+    def test_off_leaves_the_listing_as_it_was(self):
+        self.qualify()
+        e = self.entry()
+        self.assertNotIn("redistributable", e)
+        self.assertNotIn("license_spdx", e)
+        self.assertNotIn("license__spdx_id", e)
+
+    @override_settings(DATASET_AUTO_INGEST=True)
     def test_licence_travels_with_the_listing(self):
         self.qualify()
         Dataset.objects.filter(pk=self.ds.pk).update(license=None)

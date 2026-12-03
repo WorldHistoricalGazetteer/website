@@ -1148,7 +1148,7 @@ class AuthorityDatasetsView(AuthenticatedAPIView):
         # place#310: a pending (non-public) dataset is listed only to its circle; the
         # indexing rebuild runs as staff and sees everything, as before.
         qs = qs.filter(visible_datasets_q(request.user))
-        from datasets.ingest import redistributable
+        from datasets.ingest import enabled as ingest_on, redistributable
 
         datasets = list(
             qs.annotate(place_count=Count("places", distinct=True))
@@ -1176,8 +1176,10 @@ class AuthorityDatasetsView(AuthenticatedAPIView):
             d["dataset_status"] = "published" if published else "pending"
             # The dataset's own licence: carried to its registry row, and the tiler
             # withholds outlines unless redistribution is stated (never assumed).
-            d["license_spdx"] = d.pop("license__spdx_id")
-            d["redistributable"] = redistributable(d["license_spdx"])
+            # Sent only with automatic ingestion on: it changes what the tiler draws.
+            spdx = d.pop("license__spdx_id")
+            if ingest_on():
+                d["license_spdx"], d["redistributable"] = spdx, redistributable(spdx)
 
         results = {"result": datasets}
         _log_json("GET /reconcile/authority-datasets response", results)
