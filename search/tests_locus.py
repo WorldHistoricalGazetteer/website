@@ -325,8 +325,9 @@ class ResolveRoundTripTests(LocusBase):
                 data = resp.json()
                 self.assertEqual(data["request"], body)
                 self.assertEqual(data["recipe"], rec)
-                self.assertEqual(data["record_urls"]["gn:1"], "/entity/place:gn:1/")
-                self.assertEqual(data["record_urls"]["wd:Q64"], "/entity/place:wd:Q64/")
+                # Authority records link to the source's own page (registry web_item).
+                self.assertEqual(data["record_urls"]["gn:1"], "https://www.geonames.org/1")
+                self.assertEqual(data["record_urls"]["wd:Q64"], "https://www.wikidata.org/wiki/Q64")
                 # (3) the fixed-contract flags are present on the wire but not in the recipe
                 self.assertIs(body["include_embeddings"], True)
                 self.assertNotIn("include_embeddings", again["retrieval"])

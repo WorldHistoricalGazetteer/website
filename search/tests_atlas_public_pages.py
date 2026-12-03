@@ -214,6 +214,19 @@ class LocusPublicTests(_Base):
             self.assertIn("record_urls", r.json())
             self.assertIn("recipe", r.json())
 
+    def test_authority_members_link_to_the_sources_own_page(self):
+        from api.models import GazetteerRegistryEntry
+        from search.views import _record_urls_for_hits
+        GazetteerRegistryEntry.objects.update_or_create(
+            id="gn", defaults={"namespace": "gn", "web_item": "https://www.geonames.org/<id>"})
+        urls = _record_urls_for_hits([{"place_id": p} for p in ("gn:12", "osm:n5", "ohm:r7", "po:x y")])
+        self.assertEqual(urls, {
+            "gn:12": "https://www.geonames.org/12",
+            "osm:n5": "https://www.openstreetmap.org/node/5",
+            "ohm:r7": "https://www.openhistoricalmap.org/relation/7",
+            "po:x y": "/atlas/?place=po%3Ax%20y",   # no per-item page at the source
+        })
+
     def test_search_echo_is_what_was_asked_so_a_locus_link_can_be_made(self):
         # Narrowed to a source list naming datasets: the gateway gets it, the echo does not.
         narrowed = patch("search.views._visible_dataset_scope", return_value=["whg:5"])

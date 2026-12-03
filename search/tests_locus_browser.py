@@ -275,7 +275,7 @@ class LocusBrowserTests(LiveServerTestCase):
         self.assertNotIn("include_links", body)
 
         links = page.evaluate("Array.from(document.querySelectorAll('#locus_result .locus-record-link')).map(a => a.getAttribute('href'))")
-        self.assertEqual(sorted(links), ["/entity/place:gn:1/", "/entity/place:wd:Q64/"])
+        self.assertEqual(sorted(links), ["https://www.geonames.org/1", "https://www.wikidata.org/wiki/Q64"])
         text = page.evaluate("document.getElementById('locus_page').innerText")
         self.assertIn("shareable but not permanent", text)
         self.assertIn("2 of the recipe's 2 members are among them", text)

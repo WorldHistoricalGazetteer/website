@@ -2437,6 +2437,14 @@ a.pl-chip.pl-aat { cursor: pointer; }
    Responsive
    ═══════════════════════════════════════════════════════════════════ */
 
+/* Between the phone layout and a wide window the bar is capped well below its one-row
+   width (the results panel takes 340px), so it must wrap rather than let the buttons
+   spill out of the box. */
+@media (min-width: 769px) and (max-width: 1199.98px) {
+    #floating_search .floating-search-inner { flex-wrap: wrap; }
+    #floating_search .atlas-control-buttons { flex-wrap: wrap; max-width: 100%; }
+}
+
 /* Wide screens: the inner fills its (content-sized, panel-clearing) container. */
 @media (min-width: 992px) {
     .floating-search-inner {

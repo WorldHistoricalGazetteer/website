@@ -149,7 +149,7 @@ function hitsToFC(hits) {
 
 // ── rendering ──────────────────────────────────────────────────────────────
 function recordUrl(pid, recordUrls) {
-    return (recordUrls && recordUrls[pid]) || `/entity/place:${encodeURIComponent(canonicalMemberId(pid))}/`;
+    return (recordUrls && recordUrls[pid]) || `/atlas/?place=${encodeURIComponent(canonicalMemberId(pid))}`;
 }
 
 function markRecipeMembers(surviving) {
@@ -204,7 +204,12 @@ function renderResult(recipe, data, out) {
     members.forEach((m) => {
         const pid = canonicalMemberId(m.place_id);
         const range = formatRange(m.temporal_range);
-        h += `<li><a href="${escapeHtml(recordUrl(m.place_id, data.record_urls))}" class="locus-record-link" data-pid="${escapeHtml(pid)}">${escapeHtml(m.title || m.place_id)}</a>`
+        const url = recordUrl(m.place_id, data.record_urls);
+        // A source's own site opens in a new tab and says so.
+        const away = /^https?:/i.test(url);
+        h += `<li><a href="${escapeHtml(url)}" class="locus-record-link" data-pid="${escapeHtml(pid)}"`
+            + (away ? ' target="_blank" rel="noopener noreferrer" title="Opens the record on its source\'s own site"' : '')
+            + `>${escapeHtml(m.title || m.place_id)}${away ? ' <i class="fas fa-arrow-up-right-from-square small" aria-hidden="true"></i>' : ''}</a>`
             + (range ? `<span class="locus-temporal" title="Attested date range">${escapeHtml(range)}</span>` : '')
             + `<span class="locus-ns">${escapeHtml(m.namespace || '')}</span>`
             + (recipeSet.has(pid) ? `<span class="locus-was-member" title="Listed in the recipe">in recipe</span>` : `<span class="locus-was-member" style="background:#f1f3f5;color:#5a5f64" title="Joined since the recipe was made">new</span>`)

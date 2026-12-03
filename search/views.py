@@ -1333,15 +1333,43 @@ def atlas_locus_resolve(request):
     return JsonResponse(data)
 
 
+_OSM_ID_RE = re.compile(r"^(osm|ohm):([rnw])(\d+)$")
+
+
+def _source_page_urls(pids) -> dict:
+    """``{place_id: url}`` of each authority record's page on its source's own site:
+    the registry's ``web_item`` template, or the element page for OSM and OHM. A record
+    whose source publishes no per-item page is opened in the Atlas instead.
+    (``/entity/place:<ns>:<id>/`` is not used: for these it answers with raw JSON.)"""
+    from urllib.parse import quote
+    from api.models import GazetteerRegistryEntry
+    templates = dict(GazetteerRegistryEntry.objects.exclude(web_item__isnull=True)
+                     .exclude(web_item="").exclude(id__startswith="whg:")
+                     .values_list("namespace", "web_item"))
+    out = {}
+    for pid in pids:
+        ns, _, local = pid.partition(":")
+        osm = _OSM_ID_RE.match(pid)
+        url = ""
+        if osm:
+            host = "openstreetmap" if osm[1] == "osm" else "openhistoricalmap"
+            url = f"https://www.{host}.org/{ {'r': 'relation', 'n': 'node', 'w': 'way'}[osm[2]]}/{osm[3]}"
+        elif local and str(templates.get(ns, "")).startswith(("https://", "http://")):
+            url = templates[ns].replace("<id>", quote(local, safe=""))
+        out[pid] = url or f"/atlas/?place={quote(pid, safe='')}"
+    return out
+
+
 def _record_urls_for_hits(hits) -> dict:
     """``{place_id: url}`` for every hit: a contributed record
     (``whg:<dataset>:<src_id>``) links to the beta Record page by its
-    ``places.id`` (one query for the lot); an authority record links to its
-    entity URL, ``/entity/place:<ns>:<id>/``."""
+    ``places.id`` (one query for the lot); an authority record links to its page
+    on the source's own site (``_source_page_urls``)."""
     from api.dataset_access import parse_contributed_id
     from django.urls import NoReverseMatch, reverse
     out = {}
     wanted = {}
+    authority = []
     for h in hits:
         pid = str((h or {}).get("place_id") or "")
         if not pid:
@@ -1350,7 +1378,9 @@ def _record_urls_for_hits(hits) -> dict:
         if parsed:
             wanted[pid] = parsed
         else:
-            out[pid] = f"/entity/place:{pid}/"
+            authority.append(pid)
+    if authority:
+        out.update(_source_page_urls(authority))
     if wanted:
         from django.db.models import Q
         q = Q()
