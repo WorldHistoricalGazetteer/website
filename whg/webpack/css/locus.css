@@ -15,11 +15,6 @@
 .locus-frozen-badge { background: #eceff1; color: #455a64; }
 .locus-cite { font-size: 0.85rem; user-select: all; overflow-wrap: anywhere; }
 .locus-withdrawn { border: 1px solid #e3c0c0; background: #fff5f5; color: #7b2d3b; border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 0.9rem; }
-.locus-mint-pid code { font-size: 1.15rem; color: #1e7e34; }
-.locus-mint-overlap { border-left: 3px solid #c2410c; padding: 4px 10px; margin: 8px 0; background: #fff8f3; }
-.locus-mint-overlap:empty { display: none; }
-.locus-mint-overlap ul { margin: 4px 0 0; padding-left: 18px; }
-.locus-mint-recipe summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; }
 .locus-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
 .locus-actions { display: flex; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
 .locus-promise { max-width: 60rem; margin-bottom: 4px; }

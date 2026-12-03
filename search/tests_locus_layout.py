@@ -97,9 +97,9 @@ class RecipeLayoutTests(LayoutBase):
         self.assertIn("shareable but not permanent", header.get_text())
         self.assertIn("unminted", header.select_one("h1").get_text())
         # The header carries every action, the new Recipe button among them.
-        for el_id in ("locus_copy_link", "locus_mint", "locus_recipe_open"):
+        for el_id in ("locus_copy_link", "locus_recipe_open"):
             self.assertIsNotNone(header.find(id=el_id), el_id)
-        self.assertTrue(header.find(id="locus_mint").has_attr("disabled"))   # release switch off
+        self.assertIsNone(header.find(id="locus_mint"))
         btn = header.find(id="locus_recipe_open")
         self.assertEqual((btn.get("data-bs-toggle"), btn.get("data-bs-target")), ("modal", "#locus_recipe_modal"))
         self.assertIn("Recipe", btn.get_text())
@@ -175,46 +175,15 @@ class VariantLayoutTests(LayoutBase):
         modal = self.assert_recipe_only_in_modal(s, RECIPE_PHRASES[:3])
         self.assertIsNotNone(modal.select_one('[data-member="gn:1"]'))
 
-    def test_unminted_with_minting_on_keeps_the_mint_modal_and_its_recipe(self):
-        tok = token(FULL, members=["wd:Q64", "gn:1", "tgn:7003712"])
-        s = soup(self.html(tok))
-        _, main, _ = shell(s)
-        mint = main.find(id="locus_mint")
-        self.assertFalse(mint.has_attr("disabled"))
-        mint_modal = s.find(id="locus_mint_modal")
-        self.assertIsNotNone(mint_modal)
-        # The confirmation still lists the recipe being minted, as before.
-        listed = mint_modal.select_one(".locus-mint-recipe").get_text(" ", strip=True)
-        for phrase in ("Retrieval", "Clustering", "the 250 best-scoring records", "tgn:7003712"):
-            self.assertIn(phrase, listed)
-        self.assert_recipe_only_in_modal(s)
-
     def test_existing_pid_badge_links_to_it(self):
         tok = token()
-        self.assertEqual(self.client.post("/atlas/locus/mint/", data={"r": tok, "confirm": True},
-                                          content_type="application/json").status_code, 201)
+        registry.mint_recipe(recipe(SIMPLE), self.beta)
         pid = lr.recipe_pid(recipe(SIMPLE))
         s = soup(self.html(tok))
         _, main, _ = shell(s)
         badge = main.select_one("h1 a.locus-minted-badge")
         self.assertEqual((badge["href"], badge.get_text(strip=True)), (f"/entity/locus:{pid}/", f"minted as {pid}"))
-        already = main.find(id="locus_mint")
-        self.assertEqual(already.name, "a")
-        self.assertIn(f"Already minted: {pid}", already.get_text())
-        self.assertIsNotNone(main.find(id="locus_recipe_open"))
-        self.assertIsNone(s.find(id="locus_mint_modal"))
-
-    def test_collision_state(self):
-        r = recipe(SIMPLE)
-        other = lr.canonical_bytes(recipe(SIMPLE, members=("gn:3",)))
-        LocusRegistryEntry.objects.create(pid=lr.recipe_pid(r), kind="recipe", version=1, canonical=other,
-                                          digest=LocusRegistryEntry.digest_of(other), token="t",
-                                          members=["gn:3"], minted_by=self.normal, minted_via="modal")
-        s = soup(self.html(token()))
-        _, main, _ = shell(s)
-        btn = main.find(id="locus_mint")
-        self.assertTrue(btn.has_attr("disabled"))
-        self.assertIn("Cannot mint (collision)", btn.get_text())
+        self.assertIsNone(main.find(id="locus_mint"))
         self.assertIsNotNone(main.find(id="locus_recipe_open"))
 
     def test_tombstone_and_suppressed_link_have_no_recipe_and_no_shell(self):

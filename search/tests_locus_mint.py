@@ -1,25 +1,14 @@
-"""Minting from the locus page and dereferencing /entity/locus:<PID>
-(place#172, place#325 Stage 4). Run locally only:
+"""Dereferencing /entity/locus:<PID> (place#172, place#325 Stage 4), and proof
+that the locus page offers no way to mint (removed 2026-12-03, place#365).
+Rows are made with ``places.locus_registry.mint_recipe`` directly. Run locally only:
 
     GDAL_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu/libgdal.so.34 \\
-        venv/bin/python manage.py test search.tests_locus_mint --settings=whg.settings_localtest
+        venv312/bin/python manage.py test search.tests_locus_mint --settings=whg.settings_localtest
 
-The feature is OFF by default (``V4_LANDING_ENABLED`` False): the first
-class proves that with it off nothing public exists, even for a row already
-in the registry. The rest run with it on and are beta-gated as the locus page
-is. The gateway is faked at ``api.crc_client.requests.post`` (same seam as
-``search.tests_locus``), so the JSON representation's ``current`` block comes
-from the REAL retrieval path.
-
-Every refusal is paired with the case that is let through on the same route;
-every "not in the page" with something that is.
-
-Proved able to fail (2026-10-21): with ``confirm`` not required in
-``atlas_locus_mint``, ``test_post_mints_once_and_needs_confirmation`` fails;
-with the flag check removed from ``locus_entity``,
-``test_everything_is_404_when_off`` fails.
+The dereference is OFF by default (``V4_LANDING_ENABLED`` False). Every refusal
+is paired with the case that is let through on the same route; every "not in
+the page" with something that is.
 """
-import base64
 import json
 from unittest.mock import patch
 
@@ -36,15 +25,6 @@ PID_RE = r"\b[0-9A-HJKMNP-TV-Y]{4}-[0-9A-HJKMNP-TV-Y]{4}-[0-9A-HJKMNP-TV-Y]{4}\b
 
 
 class MintBase(LocusBase):
-    def preflight(self, tok):
-        return self.client.get("/atlas/locus/mint/", {"r": tok})
-
-    def mint(self, tok, confirm=True):
-        body = {"r": tok}
-        if confirm is not None:
-            body["confirm"] = confirm
-        return self.client.post("/atlas/locus/mint/", data=json.dumps(body), content_type="application/json")
-
     def entity(self, pid, accept="text/html", api=False):
         return self.client.get(f"/entity/locus:{pid}/" + ("api" if api else ""), HTTP_ACCEPT=accept)
 
@@ -56,22 +36,15 @@ class OffByDefaultTests(MintBase):
         self.assertFalse(registry.minting_enabled())
         e, _ = registry.mint_recipe(recipe(SIMPLE), self.beta)      # a row exists, nothing serves it
         self.client.force_login(self.beta)
-        self.assertEqual(self.preflight(token()).status_code, 404)
-        self.assertEqual(self.mint(token()).status_code, 404)
         self.assertEqual(self.entity(e.pid).status_code, 404)
         self.assertEqual(self.entity(e.pid, accept="application/ld+json").status_code, 404)
         self.assertEqual(self.entity(e.pid, api=True).status_code, 404)
-        page = self.page(token())
+        page = self.page(token(members=("gn:2",)))
         self.assertEqual(page.status_code, 200)
-        html = page.content.decode()
-        self.assertIn('id="locus_mint" disabled', html)
-        self.assertNotIn("data-mint-url", html)
-        self.assertNotIn("locus_mint_modal", html)
-        self.assertNotRegex(html, PID_RE)
+        self.assertNotRegex(page.content.decode(), PID_RE)
         self.assertEqual(LocusRegistryEntry.objects.count(), 1)
         # ...and with the flag on, the same requests serve (the pairing that makes this test mean something).
         with override_settings(V4_LANDING_ENABLED=True), patch(POST, side_effect=self.gateway):
-            self.assertEqual(self.preflight(token()).status_code, 200)
             self.assertEqual(self.entity(e.pid).status_code, 200)
 
 
@@ -124,19 +97,6 @@ class OffMatchesPreBranchTests(MintBase):
 
 @override_settings(V4_LANDING_ENABLED=True)
 class MintGateTests(MintBase):
-    def test_mint_routes_are_beta_gated(self):
-        tok = token()
-        self.assertEqual(self.preflight(tok).status_code, 403)
-        self.assertEqual(self.mint(tok).status_code, 403)
-        self.client.force_login(self.normal)
-        self.assertEqual(self.preflight(tok).status_code, 403)
-        self.assertEqual(self.mint(tok).status_code, 403)
-        self.assertEqual(LocusRegistryEntry.objects.count(), 0)
-        self.client.force_login(self.beta)
-        self.assertEqual(self.preflight(tok).status_code, 200)
-        self.assertEqual(self.mint(tok).status_code, 201)
-        self.assertEqual(LocusRegistryEntry.objects.count(), 1)
-
     def test_entity_route_is_beta_gated(self):
         e, _ = registry.mint_recipe(recipe(SIMPLE), self.beta)
         resp = self.entity(e.pid)
@@ -165,122 +125,20 @@ class MintGateTests(MintBase):
         self.assertEqual(self.client.get("/entity/nonsense:1/", HTTP_ACCEPT="application/json").status_code, 404)
 
 
-@override_settings(V4_LANDING_ENABLED=True)
-class MintFlowTests(MintBase):
-    def setUp(self):
-        super().setUp()
+class NoMintingTests(MintBase):
+    def test_no_mint_control_or_route_whatever_the_switch(self):
         self.client.force_login(self.beta)
-
-    def test_page_offers_the_modal_and_says_what_is_minted(self):
-        tok = token(FULL, members=["wd:Q64", "gn:1", "tgn:7003712"])
-        pid = lr.recipe_pid(recipe(FULL, members=["wd:Q64", "gn:1", "tgn:7003712"]))
-        html = self.page(tok).content.decode()
-        self.assertIn(f'data-mint-url="/atlas/locus/mint/"', html)
-        self.assertIn(f'data-mint-pid="{pid}"', html)
-        self.assertIn('id="locus_mint"', html)
-        self.assertNotIn('id="locus_mint" disabled', html)
-        self.assertIn('id="locus_mint_modal"', html)
-        self.assertIn(f"/entity/locus:{pid}", html)
-        self.assertIn("names this recipe, not the records shown now", html)
-        self.assertIn("re-run against the", html)
-        self.assertIn('id="locus_mint_confirm"', html)
-        self.assertIn("tgn:7003712", html)                 # the recipe is listed in the modal
-        self.assertIn("starts with", html)
-        self.assertIn("shareable but not permanent", html) # still the unminted page
-        self.assertIn("unminted", html)
-        self.assertNotIn('class="locus-minted-badge"', html)
-        # Once minted, the page points at the locus instead of offering to mint again.
-        self.assertEqual(self.mint(tok).status_code, 201)
-        html = self.page(tok).content.decode()
-        self.assertIn(f"Already minted: {pid}", html)
-        self.assertIn(f'href="/entity/locus:{pid}/"', html)
-        self.assertNotIn('id="locus_mint_modal"', html)
-        # The badge no longer says "unminted" next to an existing PID, and points at it.
-        self.assertNotIn('class="locus-unminted-badge"', html)
-        self.assertIn(f'minted as {pid}</a>', html)
-        # Tooltip text lives in data-bs-title: base.js leaves a `title` attribute in place,
-        # so the browser's own tooltip would show beside Bootstrap's.
-        self.assertNotRegex(html, r'data-bs-toggle="tooltip"\s+title=')
-
-    def test_preflight_reports_pid_existing_and_overlap(self):
-        tok = token()
-        pid = lr.recipe_pid(recipe(SIMPLE))
-        other, _ = registry.mint_recipe(recipe(SIMPLE, members=("gn:1", "gn:2")), self.normal)
-        data = self.preflight(tok).json()
-        self.assertEqual(data["pid"], pid)
-        self.assertIsNone(data["minted"])
-        self.assertEqual([o["pid"] for o in data["overlapping"]], [other.pid])
-        self.assertEqual(data["overlapping"][0]["shared"], ["gn:1"])
-        self.assertEqual(data["allowance"], {"hour": registry.MINT_LIMIT_PER_HOUR, "day": registry.MINT_LIMIT_PER_DAY})
-        self.assertIn("re-run", data["statement"])
-        self.assertEqual(LocusRegistryEntry.objects.count(), 1)      # a preflight mints nothing
-        self.mint(tok)
-        data = self.preflight(tok).json()
-        self.assertEqual(data["minted"]["pid"], pid)
-        self.assertEqual(data["minted"]["path"], f"/entity/locus:{pid}/")
-        self.assertEqual(data["allowance"]["hour"], registry.MINT_LIMIT_PER_HOUR - 1)
-
-    def test_post_mints_once_and_needs_confirmation(self):
-        tok = token()
-        pid = lr.recipe_pid(recipe(SIMPLE))
-        self.assertEqual(self.mint(tok, confirm=None).status_code, 400)
-        self.assertEqual(self.mint(tok, confirm=False).status_code, 400)
-        self.assertEqual(self.mint(tok, confirm="yes").status_code, 400)
+        for on in (False, True):
+            with override_settings(V4_LANDING_ENABLED=on):
+                html = self.page(token()).content.decode()
+                self.assertIn('id="locus_recipe_open"', html)       # presence: the page rendered
+                self.assertIn('id="locus_copy_link"', html)
+                for gone in ("locus_mint", "data-mint", "Mint a citable locus"):
+                    self.assertNotIn(gone, html, (on, gone))
+                for url in ("/atlas/locus/mint/", "/atlas/locus/attribution/"):
+                    self.assertEqual(self.client.get(url).status_code, 404, (on, url))
+                    self.assertEqual(self.client.post(url, {"r": token()}).status_code, 404, (on, url))
         self.assertEqual(LocusRegistryEntry.objects.count(), 0)
-        resp = self.mint(tok)
-        self.assertEqual(resp.status_code, 201)
-        data = resp.json()
-        self.assertEqual(data["pid"], pid)
-        self.assertTrue(data["created"])
-        self.assertEqual(data["path"], f"/entity/locus:{pid}/")
-        self.assertTrue(data["url"].endswith(f"/entity/locus:{pid}/"))
-        self.assertEqual(data["minted"]["minted_by"], "a WHG contributor")   # the name is opt-in
-        again = self.mint(tok)
-        self.assertEqual(again.status_code, 200)
-        self.assertFalse(again.json()["created"])
-        self.assertEqual(again.json()["pid"], pid)
-        self.assertEqual(LocusRegistryEntry.objects.count(), 1)
-        row = LocusRegistryEntry.objects.get(pid=pid)
-        self.assertEqual(row.minted_by, self.beta)
-        self.assertEqual(row.canonical_bytes, lr.canonical_bytes(recipe(SIMPLE)))
-
-    def test_bad_tokens_and_forbidden_keys_are_400(self):
-        self.assertEqual(self.mint("not-a-token").status_code, 400)
-        self.assertEqual(self.mint("").status_code, 400)
-        bad = recipe(SIMPLE)
-        bad["edges"] = [["gn:1", "wd:Q64"]]
-        tok = base64.urlsafe_b64encode(json.dumps(bad).encode()).decode().rstrip("=")
-        resp = self.mint(tok)
-        self.assertEqual(resp.status_code, 400)
-        self.assertEqual(resp.json()["path"], "edges")
-        self.assertIn("place#306", resp.json()["message"])
-        self.assertEqual(self.preflight(tok).status_code, 400)
-        self.assertEqual(LocusRegistryEntry.objects.count(), 0)
-        self.assertEqual(self.mint(token()).status_code, 201)
-
-    def test_rate_limit_is_429_with_retry_after(self):
-        with patch.object(registry, "MINT_LIMIT_PER_HOUR", 1):
-            self.assertEqual(self.mint(token()).status_code, 201)
-            resp = self.mint(token(members=("gn:2",)))
-            self.assertEqual(resp.status_code, 429)
-            self.assertEqual(resp.json()["error"], "rate limited")
-            self.assertTrue(int(resp["Retry-After"]) >= 1)
-            self.assertEqual(self.mint(token()).status_code, 200)   # the idempotent re-mint is free
-            self.assertEqual(self.preflight(token(members=("gn:2",))).json()["allowance"]["hour"], 0)
-        self.assertEqual(LocusRegistryEntry.objects.count(), 1)
-
-    def test_collision_is_409(self):
-        r = recipe(SIMPLE)
-        pid = lr.recipe_pid(r)
-        other = lr.canonical_bytes(recipe(SIMPLE, members=("gn:3",)))
-        LocusRegistryEntry.objects.create(pid=pid, kind="recipe", version=1, canonical=other,
-                                          digest=LocusRegistryEntry.digest_of(other), token="t",
-                                          members=["gn:3"], minted_by=self.normal, minted_via="modal")
-        self.assertEqual(self.mint(token()).status_code, 409)
-        self.assertEqual(self.preflight(token()).status_code, 409)
-        html = self.page(token()).content.decode()
-        self.assertIn("Cannot mint (collision)", html)
-        self.assertEqual(LocusRegistryEntry.objects.get(pid=pid).canonical_bytes, other)
 
 
 @override_settings(V4_LANDING_ENABLED=True)

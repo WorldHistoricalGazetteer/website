@@ -282,7 +282,7 @@ class LocusBrowserTests(LiveServerTestCase):
         stop_cell = page.evaluate("document.getElementById('locus_stoplist').innerText")
         self.assertIn("500 names: the gateway's current list", stop_cell)
         self.assertNotIn("once the re-run loads", stop_cell)
-        self.assertTrue(page.evaluate("document.getElementById('locus_mint').disabled"))
+        self.assertIsNone(page.evaluate("document.getElementById('locus_mint')"))
         self.assertNotRegex(text, r"\b[0-9A-HJKMNP-TV-Y]{4}-[0-9A-HJKMNP-TV-Y]{4}-[0-9A-HJKMNP-TV-Y]{4}\b")
         good_member_count = len(links)
         self.assertGreater(good_member_count, 0)

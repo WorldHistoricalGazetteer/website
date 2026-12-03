@@ -282,16 +282,13 @@ class OneReleaseSwitchTests(_Fixture):
                 self.assertEqual(v4_landing_enabled(), want, (v4, retired))
                 self.assertEqual(minting_enabled(), want, (v4, retired))
 
-    def test_the_switch_drives_both_halves_and_the_retired_flag_drives_neither(self):
+    def test_the_switch_drives_the_portal_redirect_and_the_retired_flag_drives_neither(self):
         for v4, retired, want in ((False, False, False), (True, False, True), (False, True, False)):
             with override_settings(V4_LANDING_ENABLED=v4, LOCUS_MINTING_ENABLED=retired, CACHES=LOCMEM):
                 portal = self.anon(f"/places/portal/{self.Pub.pk}/")
-                mint = self.anon("/atlas/locus/mint/")
             if want:
                 self.assertEqual(portal.status_code, PORTAL_REDIRECT_STATUS, (v4, retired))
                 self.assertEqual(portal["Location"], f"/entity/place:{self.Pub.pk}/")
-                self.assertEqual(mint.status_code, 403, (v4, retired))    # minting exists, beta-gated
             else:
                 # Off, the legacy portal's own answer (a 302 to /detail for a single match).
                 self.assertEqual(portal.get("Location"), f"/places/{self.Pub.pk}/detail", (v4, retired))
-                self.assertEqual(mint.status_code, 404)                   # nothing public exists

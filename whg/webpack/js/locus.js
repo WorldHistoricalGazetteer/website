@@ -11,15 +11,9 @@
 //      its current members, each linking to its record page, on a map.
 // Both pages run the same recipe the same way; only the identity block differs.
 //
-// Minting (Stage 4, only when the server rendered data-mint-url, i.e.
-// the v4 release switch and a signed-in beta user): the Mint button opens the
-// modal the server rendered, which says what is being minted (the RECIPE,
-// re-run on every visit, never the member list shown), lists existing loci
-// sharing members, and needs an explicit confirmation before it POSTs
-// {r: token, confirm: true, minter_public} to /atlas/locus/mint/ (minter_public
-// is the modal's opt-in name box, default off). On success the browser goes to
-// the canonical /entity/locus:<PID>/ URI. A withdrawn or redacted locus is a
-// tombstone: the server renders no recipe for it, so there is nothing to re-run.
+// A withdrawn or redacted locus is a tombstone: the server renders no recipe
+// for it, so there is nothing to re-run. The page offers no way to mint
+// (removed 2026-12-03, place#365).
 //
 // Layout (place#325 Stage 5): the Record page's shared shell (recordShell.css).
 // The recipe sits in a modal the template renders (#locus_recipe_modal, opened by
@@ -367,92 +361,6 @@ function initControls(root) {
     if (copyPid && root && root.dataset.entityUrl) {
         copyPid.addEventListener('click', () => copyText(root.dataset.entityUrl, 'Identifier copied. It is permanent; its membership is not.'));
     }
-    initMinting(root);
-}
-
-// ── minting (Stage 4) ──────────────────────────────────────────────────────
-function overlapHtml(pre) {
-    const parts = [];
-    if (pre.minted) {
-        parts.push(`<p class="mb-1"><strong>This exact recipe is already minted</strong> as <a href="${escapeHtml(pre.minted.path)}">${escapeHtml(pre.minted.pid)}</a>; minting again returns it.</p>`);
-    }
-    const ov = Array.isArray(pre.overlapping) ? pre.overlapping : [];
-    if (ov.length) {
-        parts.push(`<p class="mb-1"><strong>${ov.length} existing ${ov.length === 1 ? 'locus shares' : 'loci share'} members with this recipe.</strong> Reusing one is better than minting another when it already says what you mean:</p><ul>`
-            + ov.map((o) => `<li><a href="${escapeHtml(o.url)}">${escapeHtml(o.pid)}</a> (${o.shared.length} shared of its ${o.member_count}; ${escapeHtml(o.status)}${o.kind === 'legacy' ? ', legacy' : ''})</li>`).join('')
-            + '</ul>');
-    }
-    return parts.join('');
-}
-
-function initMinting(root) {
-    const btn = document.getElementById('locus_mint');
-    const modalEl = document.getElementById('locus_mint_modal');
-    if (!root || !root.dataset.mintUrl || !btn || btn.disabled || !modalEl) return;
-    const bs = window.bootstrap;
-    if (!bs || !bs.Modal) { console.warn('Locus: Bootstrap Modal is not available; minting disabled'); return; }
-    const url = root.dataset.mintUrl;
-    const token = root.dataset.token;
-    const confirmBox = document.getElementById('locus_mint_confirm');
-    const publicBox = document.getElementById('locus_mint_public');
-    const go = document.getElementById('locus_mint_go');
-    const errEl = document.getElementById('locus_mint_error');
-    const overlapEl = document.getElementById('locus_mint_overlap');
-    const allowanceEl = document.getElementById('locus_mint_allowance');
-    const modal = bs.Modal.getOrCreateInstance(modalEl);
-    const setError = (msg) => { errEl.textContent = msg || ''; };
-
-    confirmBox.addEventListener('change', () => { go.disabled = !confirmBox.checked; });
-
-    btn.addEventListener('click', async () => {
-        confirmBox.checked = false;
-        if (publicBox) publicBox.checked = false;
-        go.disabled = true;
-        setError('');
-        overlapEl.innerHTML = '';
-        allowanceEl.textContent = '';
-        modal.show();
-        const { kind, data } = await fetchJSON(`${url}?r=${encodeURIComponent(token)}`, { timeoutMs: 15000 });
-        if (kind !== 'ok' || !data || data.error) {
-            setError(data && data.detail ? data.detail : 'The minting service could not be reached. Nothing was minted.');
-            publish({ mint: 'preflight_failed', kind, error: data && data.error });
-            return;
-        }
-        overlapEl.innerHTML = overlapHtml(data);
-        if (data.allowance) {
-            allowanceEl.textContent = `You may mint ${data.allowance.hour} more this hour (${data.allowance.day} today).`;
-            if (data.allowance.hour < 1 || data.allowance.day < 1) {
-                setError('You have reached your minting limit for now.');
-                confirmBox.disabled = true;
-            }
-        }
-        publish({ mint: 'preflight', pid: data.pid, overlapping: (data.overlapping || []).length, already: !!data.minted });
-    });
-
-    go.addEventListener('click', async () => {
-        if (!confirmBox.checked) return;
-        go.disabled = true;
-        setError('');
-        const { kind, status, data } = await fetchJSON(url, {
-            method: 'POST',
-            // Opt-in name (rulings 2026-10-21): only a ticked box sends true; default off.
-            body: JSON.stringify({ r: token, confirm: true, minter_public: !!(publicBox && publicBox.checked) }),
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': window.csrfToken || '' },
-            timeoutMs: 20000,
-        });
-        if (kind !== 'ok' || !data || data.error || !data.path) {
-            const msg = data && data.error === 'rate limited' ? `Minting limit reached; try again in ${Math.ceil((data.retry_after || 60) / 60)} min.`
-                : data && data.error === 'collision' ? 'This recipe hashes to a PID already bound to a different recipe; it cannot be minted. Please report it.'
-                : (data && (data.detail || data.message)) || 'Minting failed; nothing was minted.';
-            setError(msg);
-            go.disabled = !confirmBox.checked;
-            publish({ mint: 'failed', status, error: data && data.error });
-            return;
-        }
-        publish({ mint: data.created ? 'minted' : 'existing', pid: data.pid, path: data.path });
-        atlasNotice(data.created ? `Minted ${data.pid}.` : `${data.pid} was already minted for this recipe.`, { level: 'info' });
-        window.location.assign(data.path);
-    });
 }
 
 function init() {

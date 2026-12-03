@@ -210,8 +210,7 @@ class PageTokenTests(LocusBase):
         for m in ("gn:1", "wd:Q64", "tgn:7003712"):
             self.assertIn(f'data-member="{m}"', html)
         self.assertIn("shareable but not permanent", html)
-        self.assertIn('id="locus_mint"', html)
-        self.assertIn("disabled", html)
+        self.assertNotIn('id="locus_mint"', html)
         self.assertIn('id="locus_recipe"', html)              # json_script for the page script
         self.assertIn("starts with", html)                     # human-readable mode
         self.assertIn("500 BCE to 1500", html)

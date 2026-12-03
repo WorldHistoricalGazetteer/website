@@ -32,8 +32,8 @@ What a dereference does with the identifier:
 * a recipe PID (``XXXX-XXXX-XXXX``, case-insensitive, hyphens optional, I/L/O
   read as 1/1/0): 400 when the shape or check digit is wrong (a typo is a hard
   error, never a different real locus); 404 when well-formed but never minted.
-  A PID is a hash of the recipe, so an unminted PID cannot be minted here:
-  minting is the explicit, confirmed act on ``/atlas/locus/?r=<token>``;
+  A PID is a hash of the recipe, so an unminted PID cannot be minted here, and
+  no page or route mints one (removed 2026-12-03, place#365);
 * a legacy ``whg_id`` (``1[0-9]{7}``): minted on first dereference from the
   ``LegacyUnionRecord`` snapshot as a FROZEN locus (no recipe; its captured
   membership), per place#172; 404 when the snapshot has no such id. A NEW row

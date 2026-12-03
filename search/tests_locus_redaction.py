@@ -184,68 +184,31 @@ class AttributionTests(LocusBase):
         self.client.force_login(self.beta)
         self.name = self.beta.name or self.beta.username
 
-    def mint(self, tok, **extra):
-        body = {"r": tok, "confirm": True, **extra}
-        return self.client.post("/atlas/locus/mint/", data=json.dumps(body), content_type="application/json")
-
     def get(self, pid, accept="text/html"):
         with patch(POST, side_effect=self.gateway):
             return self.client.get(f"/entity/locus:{pid}/", HTTP_ACCEPT=accept)
 
-    def test_modal_offers_the_name_checkbox_unticked(self):
-        html = self.page(token()).content.decode()
-        self.assertIn('id="locus_mint_public"', html)
-        self.assertNotRegex(html, r'id="locus_mint_public"[^>]*checked')
-        self.assertIn("a WHG contributor", html)
-
     def test_name_only_when_opted_in(self):
-        shy = self.mint(token())
-        self.assertEqual(shy.status_code, 201)
-        named = self.mint(token(members=("gn:5",)), minter_public=True)
-        self.assertEqual(named.status_code, 201)
-        # "yes" is not true: only a JSON boolean opts in.
-        odd = self.mint(token(members=("gn:6",)), minter_public="yes")
-        self.assertFalse(LocusRegistryEntry.objects.get(pk=odd.json()["pid"]).minter_public)
-        shy_pid, named_pid = shy.json()["pid"], named.json()["pid"]
-        self.assertEqual(shy.json()["minted"]["minted_by"], "a WHG contributor")
-        self.assertEqual(named.json()["minted"]["minted_by"], self.name)
-
-        shy_html = self.get(shy_pid).content.decode()
-        named_html = self.get(named_pid).content.decode()
+        shy, _ = registry.mint_recipe(recipe(QUERY, members=MEMBERS), self.beta)
+        named, _ = registry.mint_recipe(recipe(QUERY, members=("gn:5",)), self.beta, minter_public=True)
+        shy_html = self.get(shy.pid).content.decode()
+        named_html = self.get(named.pid).content.decode()
         self.assertIn("by a WHG contributor", shy_html)
         self.assertNotIn(f"by {self.name}", shy_html)
         self.assertIn(f"by {self.name}", named_html)
         self.assertNotIn("by a WHG contributor", named_html)
-        shy_doc = json.loads(self.get(shy_pid, accept="application/json").content)
-        named_doc = json.loads(self.get(named_pid, accept="application/json").content)
+        shy_doc = json.loads(self.get(shy.pid, accept="application/json").content)
+        named_doc = json.loads(self.get(named.pid, accept="application/json").content)
         self.assertEqual(shy_doc["minted"]["by"], "a WHG contributor")
         self.assertEqual(named_doc["minted"]["by"], self.name)
         # minted_by is recorded for staff either way.
-        self.assertEqual(LocusRegistryEntry.objects.get(pk=shy_pid).minted_by, self.beta)
-
-    def test_minter_can_retract_their_name_and_nobody_else_can(self):
-        pid = self.mint(token(), minter_public=True).json()["pid"]
-        url = "/atlas/locus/attribution/"
-        self.client.force_login(self.normal)
-        self.assertEqual(self.client.post(url, {"pid": pid, "public": "0"}).status_code, 403)
-        self.assertTrue(LocusRegistryEntry.objects.get(pk=pid).minter_public)
-        self.client.force_login(self.beta)
-        self.assertEqual(self.client.post(url, {"pid": pid, "public": "1"}).status_code, 400)
-        html = self.get(pid).content.decode()
-        self.assertIn('action="/atlas/locus/attribution/"', html)      # the minter is offered the retraction
-        resp = self.client.post(url, {"pid": pid, "public": "0"})
-        self.assertEqual(resp.status_code, 303)
-        self.assertEqual(resp["Location"], f"/entity/locus:{pid}/")
-        self.assertFalse(LocusRegistryEntry.objects.get(pk=pid).minter_public)
-        html = self.get(pid).content.decode()
-        self.assertIn("by a WHG contributor", html)
-        self.assertNotIn('action="/atlas/locus/attribution/"', html)
+        self.assertEqual(LocusRegistryEntry.objects.get(pk=shy.pid).minted_by, self.beta)
 
 
 @override_settings(V4_LANDING_ENABLED=True)
 class ShareLinkSuppressionTests(LocusBase):
     """Review of 02e133ddb..staging, #1: a take-down must also cover the recipe's own
-    share link (/atlas/locus/?r=), the resolver and the mint preflight/POST, which all
+    share link (/atlas/locus/?r=), the resolver, which both
     take the TOKEN, not the PID. Each answer for a suppressed recipe is checked for the
     query text, the token and the PID in body AND headers, beside the same request for
     an active recipe that does carry them."""
@@ -267,11 +230,8 @@ class ShareLinkSuppressionTests(LocusBase):
             page = self.client.get("/atlas/locus/", {"r": tok})
             resolve = self.client.post("/atlas/locus/resolve/", data=json.dumps({"r": tok}),
                                        content_type="application/json")
-            pre = self.client.get("/atlas/locus/mint/", {"r": tok})
-            mint = self.client.post("/atlas/locus/mint/", data=json.dumps({"r": tok, "confirm": True}),
-                                    content_type="application/json")
             called = post.called
-        return {"page": page, "resolve": resolve, "preflight": pre, "mint": mint}, called
+        return {"page": page, "resolve": resolve}, called
 
     def flat(self, resp):
         return resp.content.decode() + "\n" + "\n".join(f"{k}: {v}" for k, v in resp.items())
@@ -287,9 +247,9 @@ class ShareLinkSuppressionTests(LocusBase):
                 self.assertNotIn(secret, text, (name, secret))
         self.assertIn("withdrawn or redacted", got["page"].content.decode())
         self.assertNotIn('id="locus_recipe"', got["page"].content.decode())
-        for name in ("resolve", "preflight", "mint"):
+        for name in ("resolve",):
             self.assertTrue(got[name].json()["suppressed"], name)
-        # Presence: the same four requests for an active recipe carry what was withheld.
+        # Presence: the same two requests for an active recipe carry what was withheld.
         live, called = self.answers(self.live)
         self.assertTrue(called)
         page = live["page"].content.decode()
@@ -297,8 +257,6 @@ class ShareLinkSuppressionTests(LocusBase):
         self.assertIn("Xanadurecipe", page)
         self.assertIn(self.live.pid, page)
         self.assertIn(self.live.token, page)
-        self.assertEqual(live["preflight"].json()["pid"], self.live.pid)
-        self.assertEqual(live["mint"].json()["pid"], self.live.pid)
         self.assertIn("hits", live["resolve"].json())
         for resp in live.values():
             self.assertNotIn("X-WHG-Locus-Status", resp)
@@ -310,26 +268,3 @@ class ShareLinkSuppressionTests(LocusBase):
     def test_redacted_recipe_is_suppressed_on_every_token_route(self):
         self.gone.redact("staff only (test)", by=self.staff)
         self.assert_suppressed("redacted")
-
-
-@override_settings(V4_LANDING_ENABLED=True)
-class AttributionGateTests(LocusBase):
-    """Review #3: consent can be withdrawn by a minter who has since lost beta access."""
-
-    def test_a_minter_without_beta_can_still_hide_their_name(self):
-        e, _ = registry.mint_recipe(recipe(QUERY, members=MEMBERS), self.beta, minter_public=True)
-        url = "/atlas/locus/attribution/"
-        anon = self.client.post(url, {"pid": e.pid, "public": "0"})                              # anonymous
-        self.assertEqual((anon.status_code, anon.json()["error"]), (403, "sign in to change how you are named"))
-        self.beta.role = "normal"
-        self.beta.save()
-        self.beta.refresh_from_db()
-        self.assertFalse(self.beta.can_access_beta)
-        self.client.force_login(self.normal)                                  # not the minter
-        self.assertEqual(self.client.post(url, {"pid": e.pid, "public": "0"}).status_code, 403)
-        self.assertTrue(LocusRegistryEntry.objects.get(pk=e.pk).minter_public)
-        self.client.force_login(self.beta)                                    # the minter, no beta now
-        self.assertEqual(self.client.post(url, {"pid": e.pid, "public": "0"}).status_code, 303)
-        self.assertFalse(LocusRegistryEntry.objects.get(pk=e.pk).minter_public)
-        with override_settings(V4_LANDING_ENABLED=False):
-            self.assertEqual(self.client.post(url, {"pid": e.pid, "public": "0"}).status_code, 404)
