@@ -243,7 +243,7 @@ class _BrowserBase(LiveServerTestCase):
 
 PILLS = """() => {
   const nav = document.querySelector('header nav.navbar');
-  const pills = [...document.querySelectorAll('#navbarSupportedContent .nav-beta-pill')].map(s => {
+  const pills = [...document.querySelectorAll('#navbarSupportedContent .nav-beta-quiet, #navbarSupportedContent .nav-beta-pill')].map(s => {
     const lh = parseFloat(getComputedStyle(s).lineHeight);
     return {text: s.textContent.replace(/\\s+/g, ' ').trim(), rects: s.getClientRects().length,
             h: s.getBoundingClientRect().height, w: s.getBoundingClientRect().width, lh,
