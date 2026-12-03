@@ -59,7 +59,8 @@ function clearFilters() {
 
 function toggleMapLayers(whg_map, val) {
 	if (val !== 'all') {
-		window.mapBounds = whg_map.getSource(val)._data.extent;
+		// serialize(), not the private _data: its shape changed after MapLibre 5.3.1
+		window.mapBounds = whg_map.getSource(val).serialize().data.extent;
 		recenterMap('lazy');
 	}
 	whg_map.getStyle().layers.forEach(layer => {
