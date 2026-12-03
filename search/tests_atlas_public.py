@@ -238,6 +238,38 @@ class PublicPlaceAndGeometryTests(PublicBase):
 
 
 @override_settings(ATLAS_PUBLIC=True)
+class PublicContributedTests(PublicBase):
+    """Contributed data in public search results and geometry: public datasets only."""
+
+    def test_private_and_embargoed_datasets_are_withheld(self):
+        from datasets.models import Dataset
+        with patch("datasets.signals.doi"):
+            made = {label: Dataset.objects.create(
+                owner=self.beta, label=label, title=label, description="D", creator="C",
+                webpage="https://example.org/d", public=label != "tp_private", ds_status="indexed")
+                for label in ("tp_public", "tp_private", "tp_embargoed")}
+        GazetteerRegistryEntry.objects.create(
+            id=f"whg:{made['tp_embargoed'].pk}", name="E", namespace="whg",
+            entry_class="dataset", status="embargoed")
+        ids = {label: f"whg:{ds.pk}:1" for label, ds in made.items()}
+
+        def gateway(url, json=None, **kwargs):
+            return _Resp(200, {"hits": [{"place_id": i, "namespace": "whg", "title": "x"}
+                                        for i in ids.values()],
+                               "total": 3, "edges": [], "facets": {}})
+        with patch(POST, side_effect=gateway):
+            data = self.search().json()
+        self.assertEqual([h["place_id"] for h in data["hits"]], [ids["tp_public"]])
+        self.assertNotIn("record_url", data["hits"][0])
+        for label in ("tp_private", "tp_embargoed"):
+            before = self.gateway.calls
+            self.assertEqual(self.client.get("/atlas/geometry/", {"id": ids[label]}).status_code, 404)
+            self.assertEqual(self.client.get("/atlas/place/", {"id": ids[label]}).status_code, 404)
+            self.assertEqual(self.gateway.calls, before)
+        self.assertEqual(self.client.get("/atlas/place/", {"id": ids["tp_public"]}).status_code, 200)
+
+
+@override_settings(ATLAS_PUBLIC=True)
 class ThrottleTests(PublicBase):
     def rates(self, caller, total):
         return {k: (caller, total) for k in ("search", "place", "boundaries", "geometry", "periods")}
