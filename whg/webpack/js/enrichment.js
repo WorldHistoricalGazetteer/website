@@ -55,6 +55,7 @@ import '../css/recordShell.css';
 import '../css/enrichment.css';
 import { edopsIconHTML } from './edopsIcon.js';
 import { hasWhgmodal, renderEdopsTabs } from './edopsModal.js';
+import { politeFetch } from './politeFetch.js';
 
 const state = (window.__whgEnrichment = window.__whgEnrichment
     || { gloss: 'idle', environment: 'idle', environmentStatus: null, environmentFetches: 0 });
@@ -81,7 +82,7 @@ async function getJSON(url, init = {}) {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
     try {
-        const r = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' },
+        const r = await politeFetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' },
             ...init, signal: ctl.signal });
         let data = null;
         try { data = await r.json(); } catch (e) { data = null; }

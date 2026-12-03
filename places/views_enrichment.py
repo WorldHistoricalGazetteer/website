@@ -1,9 +1,10 @@
 """Enrichment endpoints for the beta Record and Locus pages (place#325 Stage 3).
 
-All four are fetched by the pages after they paint. The LOCUS pair is beta-gated (403
-JSON without ``can_access_beta``; recipe loci stay beta until reviewed). The RECORD
-pair is beta-gated with the v4 release switch off (unchanged: 403), and PUBLIC with
-it on (ruling SG 2026-10-21: "public at release, for anonymous visitors too"):
+All four are fetched by the pages after they paint. All are beta-gated (403 JSON without
+``can_access_beta``) with both switches off. The RECORD pair is public with the v4 release
+switch on (ruling SG 2026-10-21: "public at release, for anonymous visitors too"); with
+``ATLAS_PUBLIC`` on (place#371, ruled 2026-12-03) the Record AND Locus pairs, and the
+Wikidata lookups, are public, with the added limits of ``search.atlas_access``:
 
 * ``GET  /atlas/place/<pk>/environment/``: one EDOPS signature for the record's group
   (the record plus its concordance aggregate; ``places.record_group``);
@@ -19,7 +20,7 @@ reduced to plain capped values (``places.gloss.member_from_hit``), and WHG's EDO
 is keyed on the request sent to EDOPS and filled only from EDOPS's answer, so a client
 cannot put anything into it.
 
-The public path (anyone who is not a beta user, switch on):
+The public path (anyone who is not a beta user, a switch on):
 
 * its own throttles, per IP signed out and per user signed in, one scope per
   endpoint (``PUBLIC_GLOSS_RATE``, ``PUBLIC_ENVIRONMENT_RATE``); 429 + Retry-After,
@@ -54,6 +55,7 @@ from django.views.decorators.http import require_GET, require_POST
 from rest_framework.throttling import SimpleRateThrottle
 
 from api.dataset_access import get_visible_place_or_404
+from search.atlas_access import atlas_public, is_public_caller, public_limits, public_throttle
 
 logger = logging.getLogger(__name__)
 
@@ -108,13 +110,27 @@ def _forbidden():
 
 def _record_access(request, throttle_cls):
     """``(public, refusal)`` for a Record-page section. Beta: ``(False, None)``, as
-    before. Anyone else: switch off -> today's 403; on -> the public path, charged
-    to ``throttle_cls`` first (429 when spent, before any work)."""
+    before. Anyone else: both switches off -> today's 403; v4 or ATLAS_PUBLIC on -> the
+    public path, charged to ``throttle_cls`` first (429 when spent, before any work)."""
     if _beta(request.user):
         return False, None
     from places.v4_landing import v4_landing_enabled
-    if not v4_landing_enabled():
+    if not (v4_landing_enabled() or atlas_public()):
         return True, _forbidden()
+    return True, _throttled(request, throttle_cls)
+
+
+def _locus_access(request, throttle_cls):
+    """``_record_access`` for a Locus-page section: public with ATLAS_PUBLIC only."""
+    if _beta(request.user):
+        return False, None
+    if not atlas_public():
+        return True, _forbidden()
+    return True, _throttled(request, throttle_cls)
+
+
+def _throttled(request, throttle_cls):
+    """The 429 to send, or None to go on."""
     throttle = throttle_cls()
     try:
         allowed = throttle.allow_request(request, None)
@@ -125,8 +141,15 @@ def _record_access(request, throttle_cls):
         resp = JsonResponse({"error": "rate limited",
                              "detail": f"at most {throttle.get_rate()} for this section"}, status=429)
         resp["Retry-After"] = str(max(1, wait))
-        return True, resp
-    return True, None
+        return resp
+    return None
+
+
+def _edops_budget(request, plan):
+    """ATLAS_PUBLIC callers are also charged for each request that would go to EDOPS."""
+    if is_public_caller(request.user):
+        return public_throttle(request, "edops", len(plan["requests"]))
+    return None
 
 
 def _public_members(members: list) -> list:
@@ -185,6 +208,7 @@ def _environment_payload(plan: dict, results: list, members: list) -> dict:
 
 
 @require_GET
+@public_limits("environment", slot="outside")
 def atlas_record_environment(request, pk):
     public, refused = _record_access(request, PublicEnvironmentThrottle)
     if refused is not None:
@@ -219,6 +243,9 @@ def atlas_record_environment(request, pk):
         planned.append({"key": m["key"], "repr_point": m.get("repr_point"), "geometry": geom, "offsite": True})
     plan = edop.plan_concordance(planned, span=group_span(sendable))
     plan["withheld"] = [m["key"] for m in members if m.get("offsite") is not True]
+    refused = _edops_budget(request, plan)
+    if refused is not None:
+        return refused
     results = edop.run_requests(plan["requests"])
     out = _environment_payload(plan, results, members)
     out.update({"public": True, "place_id": place.pk, "unresolved": group.get("unresolved", 0),
@@ -228,6 +255,7 @@ def atlas_record_environment(request, pk):
 
 
 @require_GET
+@public_limits("gloss", slot="gateway")
 def atlas_record_gloss(request, pk):
     public, refused = _record_access(request, PublicGlossThrottle)
     if refused is not None:
@@ -302,19 +330,26 @@ def _name_sources(members, user):
 
 
 @require_POST
+@public_limits("environment", slot="outside")
 def atlas_locus_environment(request):
-    if not _beta(request.user):
-        return _forbidden()
+    public, refused = _locus_access(request, PublicEnvironmentThrottle)
+    if refused is not None:
+        return refused
     from api import edop_client as edop
     members, err = _posted_members(request)
     if err:
         return err
+    if public:
+        members = _public_members(members)
     if not edop.enabled():
         return JsonResponse({"status": edop.STATUS_DISABLED, "signatures": [], "attribution": edop.ATTRIBUTION})
     t0 = time.monotonic()
     from places.record_group import offsite_members
     plan = edop.plan_locus(offsite_members(members))
     plan["withheld"] = [m["key"] for m in members if m.get("offsite") is not True]
+    refused = _edops_budget(request, plan)
+    if refused is not None:
+        return refused
     results = edop.run_requests(plan["requests"])
     out = _environment_payload(plan, results, members)
     out["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
@@ -333,9 +368,11 @@ def _posted_window(request):
 
 
 @require_POST
+@public_limits("gloss", slot="gateway")
 def atlas_locus_gloss(request):
-    if not _beta(request.user):
-        return _forbidden()
+    public, refused = _locus_access(request, PublicGlossThrottle)
+    if refused is not None:
+        return refused
     from places.gloss import build_gloss
     members, err = _posted_members(request)
     if err:
@@ -343,19 +380,22 @@ def atlas_locus_gloss(request):
     window, err = _posted_window(request)
     if err:
         return err
-    # Not sent off-site: the gloss keeps members mark_offsite withholds from EDOPS.
+    # Not sent off-site: for a BETA user the gloss keeps members mark_offsite withholds
+    # from EDOPS. The public path takes the Record page's rule: only what an anonymous
+    # caller may see is described or linked.
     # ``wikipedia``: links on posted wd: hits (none today: the gateway search model
-    # drops ``links``; places.wikipedia_links). Beta-only endpoint, so a beta user's
-    # visibility; if this ever becomes public it must take the Record path's rule.
+    # drops ``links``; places.wikipedia_links).
+    if public:
+        members = _public_members(members)
     from places.wikipedia_links import wikipedia_payload
     return JsonResponse({"gloss": build_gloss(members, kind="locus", window=window),
                          "members": [_member_view(m) for m in members],
-                         **wikipedia_payload(members, include_withheld=True)})
+                         **wikipedia_payload(members, include_withheld=not public)})
 
 
-# ── Wikidata: people, archaeology, events (beta Record and Locus pages) ─────────────────
-# Beta only, on both pages, whatever the v4 release switch says: unlike the Record page's
-# gloss and environment, nothing here is public. Wikidata is sent one rounded coordinate and a radius, computed from
+# ── Wikidata: people, archaeology, events (Record and Locus pages) ──────────────────────
+# Beta only whatever the v4 release switch says; public with ATLAS_PUBLIC (place#371: the
+# Record and Locus pages are released with what they load). Wikidata is sent one rounded coordinate and a radius, computed from
 # the members an anonymous visitor could see (``offsite_members``), as for EDOPS; nothing else,
 # except that a Locus page's search also carries the recipe's date window (years, as integers).
 # Nearby on Wikipedia sends the window nowhere: it looks up the found articles' dates and filters here.
@@ -369,7 +409,7 @@ class WikidataRelatedThrottle(_PublicEnrichmentThrottle):
 
 def _wikidata_gate(request, kind):
     from places import wikidata_related as wdr
-    if not _beta(request.user):
+    if not (_beta(request.user) or atlas_public()):
         return _forbidden()
     if kind not in wdr.KINDS and kind != wdr.NEARBY:
         return JsonResponse({"error": "unknown kind", "kinds": list(wdr.KINDS) + [wdr.NEARBY]}, status=404)
@@ -386,6 +426,7 @@ def _wikidata_gate(request, kind):
 
 
 @require_GET
+@public_limits("wikidata", slot="outside")
 def atlas_record_wikidata(request, pk, kind):
     refused = _wikidata_gate(request, kind)
     if refused is not None:
@@ -407,6 +448,7 @@ def atlas_record_wikidata(request, pk, kind):
 
 
 @require_POST
+@public_limits("wikidata", slot="outside")
 def atlas_locus_wikidata(request, kind):
     refused = _wikidata_gate(request, kind)
     if refused is not None:

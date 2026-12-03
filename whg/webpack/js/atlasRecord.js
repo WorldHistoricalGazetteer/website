@@ -49,6 +49,7 @@
 import { loadGlossCards, mountEnvironmentCard, recordFetcher, recordKindFetcher, renderWikipediaLinks } from './enrichment.js';
 import { wikidataButtonsHTML, bindWikidataButtons, mountNearby } from './wikidataRelated.js';
 import '../css/atlasRecord.css';
+import { politeFetch } from './politeFetch.js';
 import { attestationProvenanceHtml, isLinkEnabled, isLinkableId, linkButtonHtml, setLinkDoneHandler } from './attest.js';
 
 const state = (window.__whgRecord = { concordance: 'loading', mapDrawn: 0, mapped: 0, stacks: 0, baseMap: null,
@@ -700,13 +701,14 @@ function load(root) {
     state.concordance = 'loading';
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
-    fetch(root.dataset.endpoint, { headers: { Accept: 'application/json' }, credentials: 'same-origin', signal: ctl.signal })
+    politeFetch(root.dataset.endpoint, { headers: { Accept: 'application/json' }, credentials: 'same-origin', signal: ctl.signal })
         .then((r) => r.json().catch(() => ({})).then((data) => ({ ok: r.ok, status: r.status, data })))
         .then(({ ok, status: code, data }) => {
             clearTimeout(timer);
             if (!ok) {
                 renderError(root, code === 403 ? 'The concordance is a beta feature and this account cannot see it.'
-                    : `The concordance could not be loaded (HTTP ${code}).`);
+                    : code === 429 ? 'The concordance was asked for too often just now; try again in a minute.'
+                        : `The concordance could not be loaded (HTTP ${code}).`);
                 return;
             }
             render(root, data);
@@ -739,7 +741,7 @@ function initEnrichment() {
                 // visibility (views_enrichment.atlas_record_gloss). Only where known.
                 const card = document.getElementById('record_elsewhere');
                 const slot = document.getElementById('record_wikipedia');
-                // Beta: "Nearby on Wikipedia" in the same card, once the group is known to have a location.
+                // "Nearby on Wikipedia" (rendered by the server where allowed) in the same card, once the group is known to have a location.
                 const nearby = document.getElementById('record_nearby');
                 if (nearby && card && Array.isArray(json.members) && json.members.some((m) => m.located)) {
                     mountNearby(nearby, recordKindFetcher(nearby.dataset.endpoint.replace(/nearby\/$/, '')).bind(null, 'nearby'));
@@ -752,8 +754,8 @@ function initEnrichment() {
         });
     }
     if (env && env.dataset.endpoint) {
-        // Beta: ONE row, Environment (EDOPS) beside People / Archaeology / Events (Wikidata);
-        // the page marks it with data-wikidata-endpoint. Everyone else: the Environment card alone.
+        // With Wikidata open to this viewer (the page marks it with data-wikidata-endpoint): ONE
+        // row, Environment (EDOPS) beside People / Archaeology / Events. Else Environment alone.
         const wdBase = env.dataset.wikidataEndpoint || '';
         mountEnvironmentCard(env, wdBase ? {
             fetchEnvironment: recordFetcher(env.dataset.endpoint), title: 'Look further', headingTag: 'h2',

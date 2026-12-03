@@ -1086,8 +1086,8 @@ Promise.all([
         emailPlaceLink(invite.getAttribute('data-invite-pid'));
     });
 
-    // BETA "Search for similar records" (map popup and Place List rows; the
-    // button is rendered for beta viewers only, gazetteerInteraction.js
+    // "Search for similar records" (map popup and Place List rows; the
+    // button is rendered for Atlas users only, gazetteerInteraction.js
     // recordActionsHtml): the record's title as a Places search, run here, in
     // place. Not a navigation to /atlas/<name>, which would reload the page and
     // lose the explored gazetteer and the focused place.
@@ -3351,8 +3351,8 @@ function renderClusters() {
             html += `<button class="atlas-portal-open btn btn-sm btn-link p-0" data-portal-pid="${escapeHtml(rep.place_id)}" title="Open place details" aria-label="Open place details"><i class="fas fa-circle-info"></i></button>`;
         }
         // The shareable (unminted) locus page for this cluster (place#325 Stage 2).
-        // The Locus page is still beta (place#371).
-        if (isBetaUser()) html += locusLinkHtml(cluster, ci, params, locusDebug);
+        // Public with the Atlas (place#371).
+        if (canUseAtlas()) html += locusLinkHtml(cluster, ci, params, locusDebug);
         html += `</div>`;
         // Cluster-level facets: countries, AAT types common to all members, and
         // the overall attested date span. (Namespaces are shown per member below.)

@@ -18,7 +18,7 @@
 {% endblock %}
 
 {% block title %}
-  <title>WHG · {{ place.title }} (record, beta)</title>
+  <title>WHG · {{ place.title }} (record, {% if public_test_note %}test version{% else %}beta{% endif %})</title>
 {% endblock %}
 
 {% block content %}
@@ -28,8 +28,10 @@
     <a href="{% url 'atlas-page' %}">Atlas</a>
     <span class="text-muted mx-1">/</span>
     <span class="text-muted">Record</span>
-    <span class="badge bg-warning text-dark ms-2">beta preview</span>
+    <span class="badge bg-warning text-dark ms-2">{% if public_test_note %}test version{% else %}beta preview{% endif %}</span>
   </nav>
+
+  {% if public_test_note %}{% include "search/_test_version_note.html" %}{% endif %}
 
   {% comment %}
     place#325 Stage 5: the shared two-column shell (whg/webpack/css/recordShell.css), as
@@ -221,7 +223,8 @@
   {% if user.can_access_beta or enrichment_public %}
   {% comment %}
     place#325 Stage 3: beta users always; everyone else only with the v4 release switch
-    on (ruling 2026-10-21: public at release, anonymous visitors too). The public
+    on (ruling 2026-10-21: public at release, anonymous visitors too) or ATLAS_PUBLIC
+    (place#371). The public
     parts carry data-enrichment="public" (the beta page carries no marker), and
     their endpoints describe only what an anonymous caller may see, under their own
     throttle. Both describe the GROUP (this record plus the concordance's
@@ -267,7 +270,7 @@
     <h2 id="record_public_links_heading" class="h5">Links made by people <span class="rec-fold-count">({{ public_links|length }})</span></h2>
     <p class="small text-muted">
       Statements by WHG users that this record and another describe the same place, or not. Each is one
-      person's view, shown as made; anyone signed in may dispute it with a Link of their own.
+      person's view, shown as made{% if link_disputable or link_signin_helps %}; anyone signed in may dispute it with a Link of their own{% endif %}.
       Links are published under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer license">CC BY 4.0</a>.
     </p>
     {% if public_links %}
@@ -303,7 +306,7 @@
           </li>
         {% endfor %}
       </ul>
-      {% if not user.is_authenticated %}
+      {% if not user.is_authenticated and link_signin_helps %}
         <p class="small mb-0 mt-2"><a href="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}">Sign in</a> to dispute a Link.</p>
       {% endif %}
     {% else %}
@@ -326,7 +329,7 @@
     <div id="record_elsewhere" class="rs-card rs-icon-links"{% if not outward_links %} hidden{% endif %}>
       <h2 class="rs-card-title"><i class="fa-solid fa-arrow-up-right-from-square rs-icon" aria-hidden="true"></i>Elsewhere</h2>
       <div id="record_wikipedia"></div>
-      {% if user.can_access_beta %}<div id="record_nearby" data-endpoint="{% url 'atlas-record-wikidata' place.pk 'nearby' %}"></div>{% endif %}
+      {% if wikidata_open %}<div id="record_nearby" data-endpoint="{% url 'atlas-record-wikidata' place.pk 'nearby' %}"></div>{% endif %}
       {% if outward_links %}
         <div id="record_outward_links">
           <h3 class="rs-card-subtitle"><i class="fa-solid fa-link rs-icon" aria-hidden="true"></i>Cited by this record</h3>
@@ -342,7 +345,7 @@
 
     {% if user.can_access_beta or enrichment_public %}
       <div id="record_environment" class="atlas-record-env"
-           data-endpoint="{% url 'atlas-record-environment' place.pk %}"{% if user.can_access_beta %} data-wikidata-endpoint="{% url 'atlas-record-wikidata' place.pk 'people' %}"{% else %} data-enrichment="public"{% endif %}></div>
+           data-endpoint="{% url 'atlas-record-environment' place.pk %}"{% if wikidata_open %} data-wikidata-endpoint="{% url 'atlas-record-wikidata' place.pk 'people' %}"{% endif %}{% if not user.can_access_beta %} data-enrichment="public"{% endif %}></div>
     {% endif %}
   </div>{# .rs-side #}
   </div>{# .rs-layout #}

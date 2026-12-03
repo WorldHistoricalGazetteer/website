@@ -2798,6 +2798,24 @@ a.pl-chip.pl-aat { cursor: pointer; }
     justify-content: center;
     transition: background 0.2s, transform 0.15s;
 }
+/* place#371: public visitors' "test version" note, beside the tour button. */
+.atlas-test-badge {
+    position: absolute;
+    bottom: 16px;
+    left: 56px;
+    z-index: 10;
+    margin: 0;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #fff3cd;
+    border: 1px solid #ffe69c;
+    color: #664d03;
+    font-size: 0.72rem;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+.atlas-test-badge a { color: inherit; font-weight: 600; text-decoration: underline !important; }
+
 .atlas-tour-btn:hover {
     background: rgba(44, 62, 80, 1);
     transform: scale(1.1);
@@ -3053,6 +3071,14 @@ body.atlas-demo-mode {
     .atlas-welcome { max-height: calc(100% - 24px); overflow-y: auto; padding: 20px 18px 16px; }
     /* The guided tour is skipped below 768px (driver.js popovers do not fit). */
     .atlas-tour-btn, .atlas-welcome-tour-link { display: none !important; }
+    /* Stacked layout: a strip under the results, so it covers neither them nor the map. */
+    .atlas-test-badge {
+        position: static;
+        order: 99;
+        flex: 0 0 auto;
+        border-radius: 0;
+        text-align: center;
+    }
 }
 @media (max-width: 400px) {
     .atlas-welcome-title { font-size: 1.15rem; }

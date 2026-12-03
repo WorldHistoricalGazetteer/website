@@ -146,16 +146,16 @@
 <body>
 <header>
     {% comment %}
-      The menu expands at lg (992 px) for everyone except beta users, whose Atlas, Gazetteers and
-      Workbench pills make it ~1150 px wide: inside lg's 960 px container it overflowed and the whole
-      page scrolled sideways between 992 and 1199 px. They get the hamburger up to xl (1200 px).
-      When those items are ungated, widen this condition to match (main/tests_navbar_overflow.py
-      fails if any visitor's menu overflows). The mb-*-0 and d-*-none below follow the same split.
+      The menu expands at lg (992 px) unless it carries the Atlas and Gazetteers links (beta users,
+      and everyone with ATLAS_PUBLIC on, place#371): those, and a beta user's Workbench pill, are too
+      wide for lg's 960 px container, where the menu overflowed and the whole page scrolled sideways,
+      so they get the hamburger up to xl (1200 px). The mb-*-0 and d-*-none below follow the same
+      split (main/tests_navbar_overflow.py fails if any visitor's menu overflows).
       Even at xl the beta menu needs ~85 px more than the 1140 px container leaves (with the brand
       text, i.e. off the home page), so from 1200 to 1399 px .whg-nav-beta tightens the link and
       pill padding (base.css) and the .nav-beta-pill spans stay on one line (tests_layout_oddities.py).
     {% endcomment %}
-    <nav class="navbar navbar-expand-{% if user.can_access_beta %}xl whg-nav-beta{% else %}lg{% endif %} bg-white">
+    <nav class="navbar navbar-expand-{% if atlas_menu %}xl whg-nav-beta{% else %}lg{% endif %} bg-white">
         <div class="container">
             <a href="/">
                 <img src="{% static 'images/whg_logo.svg' %}" alt="WHG" width="50" height="38">
@@ -167,7 +167,7 @@
             </button>
             <div class="collapse navbar-collapse smallish pt-2" id="navbarSupportedContent">
                 {# A div, not a ul: it holds two divs (swapped by base.js), not list items. #}
-                <div class="navbar-nav me-auto mb-2 mb-{% if user.can_access_beta %}xl{% else %}lg{% endif %}-0">
+                <div class="navbar-nav me-auto mb-2 mb-{% if atlas_menu %}xl{% else %}lg{% endif %}-0">
                     <div id="links_home">
                         <a id="version_badge"
                            href="https://github.com/WorldHistoricalGazetteer/website/releases/latest"
@@ -224,8 +224,8 @@
                     <li class="nav-item">
                         <a class="nav-link" href="{% url 'teaching' %}">Teaching</a>
                     </li>
-                    {% if user.can_access_beta %}
-                    {% comment %}Atlas + Gazetteers — BETA preview (place#111). Spatio-temporal explorer + gazetteer-registry browser, ported from the atlas branch. Gated to staff/beta_tester (can_access_beta) until public launch. Plain nav labels with a superscript TEST ('beta' means little to most readers), as the Workbench menu below.{% endcomment %}
+                    {% if atlas_menu %}
+                    {% comment %}Atlas + Gazetteers (place#111). Spatio-temporal explorer + gazetteer-registry browser. Beta users, and everyone once ATLAS_PUBLIC is on (place#371); the snag icon beside them stays beta-only. Plain nav labels with a superscript TEST ('beta' means little to most readers), as the Workbench menu below.{% endcomment %}
                     <li class="nav-item">
                         <a class="nav-link" href="{% url 'atlas-page' %}" title="Test version — Atlas, explore places by map and date">
                             <span class="nav-test-label" style="white-space:nowrap;">Atlas<sup class="text-muted" style="font-size:.6em; letter-spacing:.5px; margin-left:1px;">TEST</sup></span>
@@ -236,6 +236,7 @@
                             <span class="nav-test-label" style="white-space:nowrap;">Gazetteers<sup class="text-muted" style="font-size:.6em; letter-spacing:.5px; margin-left:1px;">TEST</sup></span>
                         </a>
                     </li>
+                    {% if user.can_access_beta %}
                     <li class="nav-item">
                         <a class="nav-link px-1" id="atlas-report-snag" href="{% url 'beta-snag' %}"
                            aria-label="Report a snag"
@@ -243,6 +244,7 @@
                             <i class="fas fa-bug"></i><span class="d-xl-none ms-1">Report a snag</span>
                         </a>
                     </li>
+                    {% endif %}
                     {% endif %}
                     {% if user.can_access_beta %}
                     {% comment %}Collaborative Workbench — BETA, unpublished preview (place#111/#112). Whole menu is gated to staff/superusers and beta_tester-role users (can_access_beta); non-beta users never see it. A superscript TEST marks an in-development feature.{% endcomment %}

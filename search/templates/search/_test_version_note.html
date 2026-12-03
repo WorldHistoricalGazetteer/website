@@ -1,0 +1,9 @@
+{% comment %}
+  place#371: shown to visitors who are here only because ATLAS_PUBLIC is on. The report route
+  is the site's public contact form (/contact_modal/, no account needed; it records the page's
+  path); the beta snag form stays beta-only.
+{% endcomment %}
+<p class="atlas-test-note alert alert-warning small py-1 px-2 mb-2" role="note">
+  <strong>Test version.</strong> {% if note_short %}Things may change or break.{% else %}This page is being tried out: things may change or break.{% endif %}
+  <a href="#" class="atlas-test-report" data-whg-modal="/contact_modal/" data-subject="Atlas test version: problem report">Report a problem</a>
+</p>

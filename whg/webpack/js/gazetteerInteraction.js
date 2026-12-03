@@ -742,14 +742,14 @@ export function isBetaUser() {
 }
 
 /** True when this viewer may use the Atlas's data (``<meta name="atlas-access">``, place#371):
- *  a beta tester, or anyone once the Atlas is public. Not the same question as
- *  :func:`isBetaUser`, which still decides the Record and Cluster links. */
+ *  a beta tester, or anyone once the Atlas is public. It also decides the Record and Cluster
+ *  links. Pages without the tag fall back to :func:`isBetaUser`. */
 export function canUseAtlas() {
     const m = typeof document !== 'undefined' && document.querySelector('meta[name="atlas-access"]');
     return !!(m && m.content === '1') || isBetaUser();
 }
 
-/* ─── BETA: per-record actions (Record / Cluster / Similar) ──────────────
+/* ─── Per-record actions (Record / Cluster / Similar) ──────────────
    Small icon actions on a single record, in the map popup and on Place List
    rows, for beta viewers only (everyone else gets no markup at all):
    • Record  — the beta Record page, new tab. Only when the server sent a
@@ -793,12 +793,13 @@ export function singleRecordLocusUrl(placeId, title) {
     }
 }
 
-/** The beta actions for one record as HTML ('' for a non-beta viewer).
+/** The Record / Cluster / Similar actions for one record as HTML ('' for a viewer without
+ *  :func:`canUseAtlas`: beta users, and everyone on the Atlas once it is public, place#371).
  *  ``cls`` is the surface's class prefix ('popup' or 'pl'). */
 export function recordActionsHtml(placeId, title, recordUrl, cls, extra = '') {
     // ``extra``: a control shown whatever the beta flag says (the Place List's Link).
     if (!placeId) return '';
-    if (!isBetaUser()) return extra ? `<span class="${cls}-rec-actions">${extra}</span>` : '';
+    if (!canUseAtlas()) return extra ? `<span class="${cls}-rec-actions">${extra}</span>` : '';
     const t = typeof title === 'string' ? title.trim() : '';
     const parts = [];
     if (typeof recordUrl === 'string' && RECORD_URL_RE.test(recordUrl)) {

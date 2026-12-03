@@ -22,6 +22,8 @@
      data-token="{{ token }}" data-resolve-url="{{ resolve_url|default:'/atlas/locus/resolve/' }}"
      {% if locus_entry %}data-pid="{{ locus_entry.pid }}" data-entity-url="{{ locus_entry.url }}" data-withdrawn="{% if locus_entry.suppressed %}1{% else %}0{% endif %}"{% endif %}>
 
+  {% if public_test_note %}{% include "search/_test_version_note.html" %}{% endif %}
+
   {% if error %}
   <div class="locus-error" role="alert">
     {% if error_status == 404 %}
@@ -130,8 +132,9 @@
     straight after the header. The recipe is not shown by default: the Recipe
     button opens #locus_recipe_modal, which holds exactly what the old "The
     recipe" panel showed. "About this cluster" and the Environment card are for
-    beta users only, as before (their endpoints are beta-gated): the server
-    renders their slots only for them, and locus.js fills them after the re-run.
+    beta users, and for everyone on /atlas/locus/ with ATLAS_PUBLIC on (place#371);
+    their endpoints follow the same rule. The server renders their slots only for
+    them, and locus.js fills them after the re-run.
   {% endcomment %}
   <div class="rs-layout locus-shell">
   <div class="rs-main">
@@ -146,7 +149,7 @@
         {% else %}
         <span class="locus-unminted-badge" title="No identifier has been minted for this cluster">unminted</span>
         {% endif %}
-        <span class="locus-beta-badge">beta</span>
+        <span class="locus-beta-badge">{% if public_test_note %}test version{% else %}beta{% endif %}</span>
       </h1>
       {% if locus_entry %}
       <p class="locus-promise">
@@ -193,7 +196,7 @@
     </div>
   </section>
 
-  {% if user.can_access_beta %}
+  {% if user.can_access_beta or public_sections %}
   <section id="locus_about" class="locus-about" aria-labelledby="locus_about_h" hidden>
     <h2 id="locus_about_h" class="locus-h2">About this cluster <span class="enr-badge">generated from the records' data</span></h2>
     <div class="locus-about-body"></div>
@@ -203,7 +206,7 @@
 
   <div class="rs-side">
     <div class="rs-map"><div class="rs-map-canvas" id="locus_map"></div></div>
-    {% if user.can_access_beta %}
+    {% if user.can_access_beta or public_sections %}
     {# Shown only once the gloss payload carries Wikipedia links (none today: places/wikipedia_links.py). #}
     <div class="rs-card rs-icon-links locus-elsewhere" id="locus_elsewhere" hidden>
       <h2 class="rs-card-title"><i class="fa-solid fa-arrow-up-right-from-square rs-icon" aria-hidden="true"></i>Elsewhere</h2>

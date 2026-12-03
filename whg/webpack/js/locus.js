@@ -243,9 +243,10 @@ function renderStoplist(stoplist) {
         + `<div class="locus-stoplist-body">${stoplist.map((s) => `<span class="locus-chip">${escapeHtml(s)}</span>`).join('')}</div></details>`;
 }
 
-// ── About this cluster, Elsewhere, Environment (beta viewers) ──────────────────
-// The server renders these slots only for a beta viewer (the endpoints are
-// beta-gated); with no slot there is nothing to do and nothing is fetched.
+// ── About this cluster, Elsewhere, Environment ────────────────────────────────
+// The server renders these slots only for a viewer the endpoints answer (beta users;
+// everyone on /atlas/locus/ with ATLAS_PUBLIC, place#371); with no slot there is
+// nothing to do and nothing is fetched.
 function showWikipedia(data) {
     const card = document.getElementById('locus_elsewhere');
     if (!card) return;
@@ -276,14 +277,14 @@ function describeCluster(members, temporal = null) {
             b.hidden = false;
             b.addEventListener('click', () => env.open());
         });
-        // Beta: "Nearby on Wikipedia", inside the Elsewhere card (shown once the cluster has a location).
+        // "Nearby on Wikipedia", inside the Elsewhere card (shown once the cluster has a location).
         const located = members.some((m) => Array.isArray(m.repr_point) && m.repr_point.length === 2);
         const nearbySlot = document.querySelector('#locus_elsewhere .locus-nearby');
         if (nearbySlot && located) {
             mountNearby(nearbySlot, (langs) => f.wikidata('nearby', langs), { datedSearch: !!temporal });
             document.getElementById('locus_elsewhere').hidden = false;
         }
-        // Beta: People / Archaeology / Events from Wikidata, beside Environment.
+        // People / Archaeology / Events from Wikidata, beside Environment.
         const wd = bindWikidataButtons(document.getElementById('locus_result'), f.wikidata);
         if (wd && !members.some((m) => Array.isArray(m.repr_point) && m.repr_point.length === 2)) {
             wd.setAvailable(false, 'None of this cluster\'s records has a location');

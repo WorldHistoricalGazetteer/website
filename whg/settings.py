@@ -373,6 +373,7 @@ TEMPLATES = [
                 'whg.context_processors.overlay_license',
                 'whg.context_processors.phonetics_visible',
                 'whg.context_processors.principles_page',
+                'whg.context_processors.atlas_menu',
             ],
             'builtins': [
                 'whg.builtins',

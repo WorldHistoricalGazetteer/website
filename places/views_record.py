@@ -30,6 +30,7 @@ from django.shortcuts import render
 from django.urls import reverse
 
 from api.dataset_access import get_visible_place_or_404
+from search.atlas_access import atlas_public, is_public_caller, public_limits
 
 logger = logging.getLogger(__name__)
 
@@ -240,6 +241,35 @@ def _display_depictions(depictions):
     return out
 
 
+def _withhold_hidden_references(record: dict, location: dict, user) -> None:
+    """place#371: a public caller is not shown the contributed links and relations pointing
+    at something they may not see (an embargoed source, a hidden dataset), nor the label of a
+    location adopted from an embargoed source, as on ``/atlas/place/``. Mutates both."""
+    from search.views import _PublicRefs
+    refs = _PublicRefs(user)
+    for key, fields in (("links", ("identifier",)), ("related", ("relationTo", "relation_to"))):
+        record[key] = [x for x in record.get(key) or []
+                       if not (isinstance(x, dict) and any(refs.hides(x.get(f)) for f in fields))]
+    if refs.namespaces:
+        from api.models import GazetteerRegistryEntry
+        from datasets.location_adoption import SOURCE_LABELS
+        names = {SOURCE_LABELS.get(ns, ns) for ns in refs.namespaces}
+        names |= set(GazetteerRegistryEntry.objects.filter(namespace__in=refs.namespaces)
+                     .values_list("name", flat=True))
+        location["added_locations"] = [a for a in location["added_locations"]
+                                       if a.get("source_label") not in names]
+
+
+def _withhold_hidden_entries(conc: dict, user) -> None:
+    """place#371: drop concordance entries that name something this caller may not see."""
+    from search.views import _PublicRefs
+    refs = _PublicRefs(user)
+    for key in ("outbound", "inbound", "cocited", "distinct"):
+        conc[key] = [e for e in conc.get(key) or []
+                     if not any(refs.hides(e.get(f))
+                                for f in ("identifier", "identifier_raw", "cocited_identifier"))]
+
+
 def _record_payload(place) -> dict:
     """The portal's own payload for one record, so this page shows what the
     portal page has: ``PlacePortalView._build_record``, read, not changed.
@@ -277,12 +307,14 @@ def _location_provenance(place):
     return {"own_geom_count": own, "added_locations": added}
 
 
+@public_limits("record", page=True)
 def atlas_record_page(request, pk):
     """The Record page (beta). Anonymous: to the login page. Signed in without
     beta access: 404, as ``main.views.reconciliation_view`` answers. A record
     the user may not see: 404, the same as one that does not exist. With
-    V4_LANDING_ENABLED (place#325 Stage 4) the page is open to everyone, and
-    the visibility rule alone decides which records it shows."""
+    V4_LANDING_ENABLED (place#325 Stage 4) or ATLAS_PUBLIC (place#371) the page
+    is open to everyone, and the visibility rule alone decides which records it
+    shows."""
     from places.v4_landing import linking_open_to, record_page_open_to, v4_landing_enabled
     if not record_page_open_to(request.user):
         if not request.user.is_authenticated:
@@ -290,6 +322,10 @@ def atlas_record_page(request, pk):
         raise Http404("Not found")
     place = get_visible_place_or_404(request.user, pk=pk)
     record = _record_payload(place)
+    location = _location_provenance(place)
+    public_caller = is_public_caller(request.user)
+    if public_caller:
+        _withhold_hidden_references(record, location, request.user)
     timespans = [f"{a} to {b}" if a != b else str(a) for a, b in (record.get("timespans") or [])
                  if a is not None]
     explore = explore_similar_url(place)
@@ -311,25 +347,35 @@ def atlas_record_page(request, pk):
         "explore_similar": explore,
         # place#350: an adopted or hand-placed location is labelled as such, never counted as
         # one the contributor loaded.
-        **_location_provenance(place),
+        **location,
         "default_cluster": default_cluster_link(place, request.user),
         "concordance_endpoint": reverse("atlas-record-concordance", args=[place.pk]),
         # The gloss and environment sections for non-beta visitors: only with the
-        # release switch on (ruling 2026-10-21); beta users always see them.
-        "enrichment_public": v4_landing_enabled(),
+        # release switch on (ruling 2026-10-21) or the public Atlas switch (place#371);
+        # beta users always see them.
+        "enrichment_public": v4_landing_enabled() or atlas_public(),
+        # The Wikidata and Wikipedia lookups: beta users, and everyone with ATLAS_PUBLIC
+        # (NOT with the v4 switch alone).
+        "wikidata_open": _beta(request.user) or atlas_public(),
+        # The "test version" note, for those here only because of the switch.
+        "public_test_note": public_caller,
     }
     # The "Links" section (place#343, ruling Q7): the ACTIVE Links naming this record, labelled
     # and disputable, the same for every viewer. With the release switch off only beta users
     # (who alone can open this page) see it, so it can be tested before the public release.
-    if v4_landing_enabled() or linking_open_to(request.user):
+    # With ATLAS_PUBLIC the list is public too, read-only: "Dispute" and "Sign in to dispute"
+    # only where linking_open_to would let the viewer act.
+    if v4_landing_enabled() or atlas_public() or linking_open_to(request.user):
         from places.record_links import record_links
         context["public_links"] = record_links(place, request.user)
         context["public_links_shown"] = True
         context["link_disputable"] = linking_open_to(request.user)
+        context["link_signin_helps"] = v4_landing_enabled()
         context["link_subject_id"] = f"whg:{place.pk}"
     return render(request, "places/atlas_record.html", context)
 
 
+@public_limits("concordance", slot="gateway")
 def atlas_record_concordance(request, pk):
     """The concordance of one record as JSON (beta), for the Record page.
 
@@ -355,6 +401,8 @@ def atlas_record_concordance(request, pk):
     elapsed_ms = int((time.monotonic() - t0) * 1000)
     if conc is None:
         return JsonResponse({"public": False, "place_id": place.pk, "elapsed_ms": elapsed_ms})
+    if is_public_caller(request.user):
+        _withhold_hidden_entries(conc, request.user)
     conc["public"] = True
     conc["record"]["repr_point"] = _repr_points([place.pk]).get(place.pk)
     conc["elapsed_ms"] = elapsed_ms

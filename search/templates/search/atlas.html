@@ -12,6 +12,7 @@
 
 {% block extra_head %}
 <meta name="atlas-access" content="{% if atlas_access %}1{% else %}0{% endif %}">
+<meta name="atlas-test-note" content="{% if public_test_note %}1{% else %}0{% endif %}">
 <link href="{% static 'webpack/atlas.bundle.css' %}?v={{ asset_version }}" rel="stylesheet"/>
 {% endblock %}
 
@@ -389,6 +390,7 @@
             <strong>Viewport</strong>, <strong>Regions</strong>, <strong>Gazetteers</strong>, and <strong>Categories</strong>
             to refine your view.
         </p>
+        {% if public_test_note %}{% include "search/_test_version_note.html" %}{% endif %}
         <a href="#" id="atlas_start_tour_link" class="atlas-welcome-tour-link">
             <i class="fas fa-map-signs me-1"></i>Take a guided tour
         </a>
@@ -405,6 +407,12 @@
         <div class="atlas-loading-spinner" aria-hidden="true"></div>
         <span class="atlas-loading-text">Loading the map…</span>
     </div>
+
+    {% if public_test_note %}
+    {# place#371: stays on the map after the welcome panel has gone. #}
+    <p id="atlas_test_badge" class="atlas-test-badge" role="note">Test version &middot;
+        <a href="#" class="atlas-test-report" data-whg-modal="/contact_modal/" data-subject="Atlas test version: problem report">Report a problem</a></p>
+    {% endif %}
 
     <!-- Tour relaunch button (bottom-left) -->
     <button id="atlas_tour_btn" class="atlas-tour-btn" title="Take a guided tour" aria-label="Take a guided tour">

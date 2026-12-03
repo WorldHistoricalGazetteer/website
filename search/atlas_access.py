@@ -10,9 +10,14 @@ less what only beta testers may see:
 * embargoed gazetteers (``hidden_namespaces_for``);
 * contributed datasets outside the caller's own circle (as for everyone: ``hidden_datasets``);
 * full outlines of sources whose terms do not allow redistribution;
-* links to the beta Record page.
+* the Link sheet and the "Link your records" feed (``places.v4_landing.linking_open_to``,
+  which this switch does not touch).
 
-and they are rate limited: per address (per account when signed in), and in total, because the
+The Record page (``/atlas/place/<pk>/``) and the Locus page (``/atlas/locus/``), with what they
+load, are public with this switch too (ruled 3 December 2026). The rest of the v4 release switch
+(``V4_LANDING_ENABLED``: portal redirects, ``/entity/`` behaviour) is NOT turned on by it.
+
+Public callers are rate limited: per address (per account when signed in), and in total, because the
 gateway is one machine shared with reconciliation (place#347). With the switch off nothing here
 applies to anyone: non-beta callers are refused before they reach it.
 """
@@ -24,7 +29,7 @@ import time
 from contextlib import contextmanager
 
 from django.conf import settings
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 
 from api.throttling import consume_budget
 
@@ -38,6 +43,18 @@ DEFAULT_PUBLIC_RATES = {
     "boundaries": (60, 120),
     "geometry": (240, 600),
     "periods": (60, 120),
+    # The Record and Locus pages (not measured). "record" / "locus" are the pages themselves,
+    # the rest what they load; "resolve" is not here because it is charged as a "search".
+    "record": (60, 300),
+    "locus": (60, 300),
+    "concordance": (60, 150),
+    "gloss": (60, 150),
+    # EDOPS (computingplace.org, a service WHG does not run): "environment" counts page
+    # requests, "edops" counts the requests actually sent there (a Locus can need up to 8).
+    "environment": (20, 60),
+    "edops": (30, 120),
+    # Wikidata and Wikipedia.
+    "wikidata": (30, 90),
 }
 
 # How many public requests may be waiting on the gateway at once, in EACH web process.
@@ -45,6 +62,10 @@ DEFAULT_PUBLIC_RATES = {
 # its timeout, public searches inside the rate limits could otherwise hold every thread.
 PUBLIC_MAX_IN_FLIGHT = 2
 _slots = threading.BoundedSemaphore(PUBLIC_MAX_IN_FLIGHT)
+# The same for calls to services outside WHG (EDOPS, Wikidata, Wikipedia), which can take far
+# longer than the gateway: their own, smaller allowance, so they cannot starve search.
+PUBLIC_MAX_OUTSIDE = 1
+_outside_slots = threading.BoundedSemaphore(PUBLIC_MAX_OUTSIDE)
 BUSY_RETRY_AFTER = 5
 
 # The most one public request may ask the gateway for (its own page-size cap and result window).
@@ -62,6 +83,11 @@ def atlas_public() -> bool:
 
 def atlas_open_to(user) -> bool:
     return atlas_public() or is_beta(user)
+
+
+def is_public_caller(user) -> bool:
+    """Someone served only because the switch is on: the public rules and limits apply."""
+    return atlas_public() and not is_beta(user)
 
 
 def hidden_namespaces(user) -> set:
@@ -84,31 +110,65 @@ def _too_many(retry_after: int) -> JsonResponse:
     return resp
 
 
-def public_throttle(request, kind: str):
-    """Charge a public request to its caller's budget and to the total. Returns the 429 to
-    send, or None to go on."""
-    per_caller, total = getattr(settings, "ATLAS_PUBLIC_RATES", DEFAULT_PUBLIC_RATES)[kind]
+def public_throttle(request, kind: str, n: int = 1):
+    """Charge a public request (``n`` units) to its caller's budget and to the total.
+    Returns the 429 to send, or None to go on."""
+    if n < 1:
+        return None
+    rates = {**DEFAULT_PUBLIC_RATES, **getattr(settings, "ATLAS_PUBLIC_RATES", {})}
+    per_caller, total = rates[kind]
     user = request.user
     ident = f"u{user.pk}" if user.is_authenticated else _client_address(request)
-    allowed, retry_after = consume_budget(f"atlas:{kind}:{ident}", per_caller)
+    allowed, retry_after = consume_budget(f"atlas:{kind}:{ident}", per_caller, n)
     if allowed:
         # Charged only for requests the caller's own limit let through, so one address
         # hammering cannot use up everyone's total.
-        allowed, retry_after = consume_budget(f"atlas:{kind}:all", total)
+        allowed, retry_after = consume_budget(f"atlas:{kind}:all", total, n)
     return None if allowed else _too_many(retry_after)
 
 
 @contextmanager
-def public_slot():
-    """Hold one of this process's public gateway slots. Yields None, or the 429 to send when
-    they are all taken (without waiting: a waiting request holds a thread too)."""
-    if not _slots.acquire(blocking=False):
+def public_slot(outside: bool = False):
+    """Hold one of this process's public gateway (or, ``outside``, outside-service) slots.
+    Yields None, or the 429 to send when they are all taken (without waiting: a waiting
+    request holds a thread too)."""
+    slots = _outside_slots if outside else _slots
+    if not slots.acquire(blocking=False):
         yield _too_many(BUSY_RETRY_AFTER)
         return
     try:
         yield None
     finally:
-        _slots.release()
+        slots.release()
+
+
+def public_limits(kind: str, *, slot: str | None = None, page: bool = False):
+    """Throttle a view for public callers only; it gates NOBODY (the view's own rule does),
+    so with the switch off, and for beta users, the view is called untouched. ``slot``:
+    "gateway" or "outside" holds one of the in-flight slots too. ``page``: answer a refusal
+    as plain text, for a person rather than a script."""
+    def decorate(view):
+        @functools.wraps(view)
+        def wrapped(request, *args, **kwargs):
+            if not is_public_caller(request.user):
+                return view(request, *args, **kwargs)
+            refused = public_throttle(request, kind)
+            if refused is None:
+                if slot is None:
+                    return view(request, *args, **kwargs)
+                with public_slot(outside=slot == "outside") as busy:
+                    if busy is None:
+                        return view(request, *args, **kwargs)
+                    refused = busy
+            if not page:
+                return refused
+            wait = refused["Retry-After"]
+            resp = HttpResponse(f"The Atlas is busy. Please try again in {wait} seconds.",
+                                status=429, content_type="text/plain; charset=utf-8")
+            resp["Retry-After"] = wait
+            return resp
+        return wrapped
+    return decorate
 
 
 _health = {"at": 0.0, "up": False}

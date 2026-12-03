@@ -127,7 +127,9 @@ function injectPopoverFooter(popover) {
 
     const note = document.createElement('span');
     note.className = 'driver-popover-footnote-text';
-    note.textContent = 'WHG Atlas — preview of a future release';
+    // place#371: a public visitor is told it is a test version, as on the map itself.
+    const publicTest = document.querySelector('meta[name="atlas-test-note"]')?.content === '1';
+    note.textContent = publicTest ? 'WHG Atlas — test version' : 'WHG Atlas — preview of a future release';
 
     bar.appendChild(logo);
     bar.appendChild(note);

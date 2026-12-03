@@ -700,12 +700,20 @@ def _popup_beta_viewer(request):
 
 
 def _popup_record_url(request, place):
-    """``/atlas/place/<pk>/`` (the beta Record page) for a contributed ``place``
-    already served to this request, when the viewer is a beta user who may see
-    it (``get_visible_place_or_404``, the Record page's own rule); else None."""
+    """``/atlas/place/<pk>/`` (the Record page) for a contributed ``place``
+    already served to this request, when the viewer may open that page (a beta
+    user, or anyone with ATLAS_PUBLIC, place#371) and may see the record
+    (``get_visible_place_or_404``, the Record page's own rule); else None."""
     viewer = _popup_beta_viewer(request)
     if viewer is None:
-        return None
+        from search.atlas_access import atlas_public
+        if not atlas_public():
+            return None
+        viewer = _popup_viewer(request)
+        from api.authentication import CSRFUser
+        if isinstance(viewer, CSRFUser):    # signed out: the anonymous rule
+            from django.contrib.auth.models import AnonymousUser
+            viewer = AnonymousUser()
     from api.dataset_access import get_visible_place_or_404
     from django.urls import NoReverseMatch
     try:

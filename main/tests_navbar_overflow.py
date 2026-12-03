@@ -49,7 +49,7 @@ import unittest
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.test import LiveServerTestCase
+from django.test import LiveServerTestCase, override_settings
 from utils.livetest import drain_live_server_threads, stub_type_vocab
 from django.urls import reverse
 
@@ -175,7 +175,8 @@ class NavbarOverflowTests(LiveServerTestCase):
         page.goto(self.live_server_url + path)
         page.wait_for_function(READY, timeout=30000)
 
-    def _check(self, kind, user, path):
+    def _check(self, kind, user, path, atlas_public=False):
+        # With ATLAS_PUBLIC (place#371) everyone gets Atlas + Gazetteers; the snag icon stays beta's.
         failures, table = [], []
         ctx = self._context(user, WIDTHS[0])
         try:
@@ -192,13 +193,12 @@ class NavbarOverflowTests(LiveServerTestCase):
                 self.assertIsNotNone(expand_at, f"unknown navbar class {m['expandClass']}")
                 self.assertEqual(m["togglerDisplay"], "none" if w >= expand_at else "block",
                                  f"{kind} {path} @{w}: Bootstrap's navbar CSS is not in force: {m}")
-                if kind == "beta":
-                    self.assertTrue(m["atlasPill"] and m["userMenu"], f"beta nav lacks its items: {m}")
-                elif kind == "non-beta":
-                    self.assertTrue(m["userMenu"] and not m["atlasPill"], f"non-beta nav is wrong: {m}")
+                self.assertEqual(m["atlasPill"], atlas_public or kind == "beta", f"{kind}: Atlas links: {m}")
+                self.assertEqual(page.locator("#atlas-report-snag").count(), 1 if kind == "beta" else 0, kind)
+                if kind == "anon":
+                    self.assertTrue(m["login"] and not m["userMenu"], f"anonymous nav is wrong: {m}")
                 else:
-                    self.assertTrue(m["login"] and not m["userMenu"] and not m["atlasPill"],
-                                    f"anonymous nav is wrong: {m}")
+                    self.assertTrue(m["userMenu"], f"{kind} nav lacks the user menu: {m}")
                 if w >= expand_at and path != "/":
                     self.assertTrue(m["brandShown"], f"{kind} {path} @{w}: brand text not shown: {m}")
                 table.append((w, m))
@@ -232,6 +232,10 @@ class NavbarOverflowTests(LiveServerTestCase):
                 if o["scroll"] > o["inner"]:
                     failures.append(f"@{w} menu open: scrollWidth {o['scroll']} > innerWidth {o['inner']}")
                 slug = "home" if path == "/" else "page"
+                if atlas_public:
+                    self.assertTrue(page.locator('#navbarSupportedContent a[href*="panel=gazetteers"]').is_visible(),
+                                    f"{kind} @{w}: the opened menu lacks Gazetteers")
+                    slug += "-public"
                 page.screenshot(path=os.path.join(SHOT_DIR, f"nav-{kind}-{slug}-{w}-open.png"),
                                 clip={"x": 0, "y": 0, "width": w, "height": min(800, 80 + int(o["h"]))})
                 page.click("header .navbar-toggler")
@@ -242,7 +246,7 @@ class NavbarOverflowTests(LiveServerTestCase):
                 page.set_viewport_size({"width": w, "height": 800})
                 page.mouse.move(1, 799)  # off the menu: the toggler clicks left it hovering "Data"
                 page.wait_for_timeout(150)
-                slug = "home" if path == "/" else "page"
+                slug = ("home" if path == "/" else "page") + ("-public" if atlas_public else "")
                 page.screenshot(path=os.path.join(SHOT_DIR, f"nav-{kind}-{slug}-{w}.png"),
                                 clip={"x": 0, "y": 0, "width": w, "height": 140})
         finally:
@@ -267,3 +271,17 @@ class NavbarOverflowTests(LiveServerTestCase):
         for path in self._paths():
             with self.subTest(path=path):
                 self._check("anon", None, path)
+
+    def test_atlas_public_non_beta_and_anonymous(self):
+        with override_settings(ATLAS_PUBLIC=True):
+            for kind, user in (("non-beta", self.plain), ("anon", None)):
+                self.client.logout()
+                for path in self._paths():
+                    with self.subTest(kind=kind, path=path):
+                        self._check(kind, user, path, atlas_public=True)
+
+    def test_atlas_public_beta(self):
+        with override_settings(ATLAS_PUBLIC=True):
+            for path in self._paths():
+                with self.subTest(path=path):
+                    self._check("beta", self.beta, path, atlas_public=True)

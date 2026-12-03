@@ -14,7 +14,8 @@ from django.views.generic.base import TemplateView
 from api.reconcile import DOCS_URL
 from api.dataset_access import es_apply_visibility, hidden_datasets, visible_dataset_pks, visible_places_q
 from search.atlas_access import (PUBLIC_MAX_OFFSET, PUBLIC_MAX_SIZE, atlas_endpoint, atlas_open_to,
-                                 atlas_public, cached_health, hidden_namespaces, is_beta)
+                                 atlas_public, cached_health, hidden_namespaces, is_beta,
+                                 is_public_caller, public_limits)
 from elastic.health import index_available
 from areas.models import Area
 from collection.models import Collection
@@ -259,6 +260,7 @@ class AtlasPageView(TemplateView):
         context = super().get_context_data(*args, **kwargs)
         context['toponym'] = kwargs.get('toponym', None)
         context['atlas_access'] = atlas_open_to(self.request.user)
+        context['public_test_note'] = is_public_caller(self.request.user)
         context['media_url'] = settings.MEDIA_URL
         context['es_whg'] = settings.ES_WHG
         context['dropdown_data'] = get_regions_countries()
@@ -785,11 +787,18 @@ def _facets_may_count_hidden_datasets(data, options, refs) -> bool:
     return indexed.exists()
 
 
-def _restrict_public_place(place, user):
+def restrict_public_places(places, user):
+    """``_restrict_public_place`` for several records, reading the rules once."""
+    refs, closed = _PublicRefs(user), _closed_namespaces()
+    for place in places:
+        _restrict_public_place(place, user, refs=refs, closed=closed)
+
+
+def _restrict_public_place(place, user, refs=None, closed=None):
     """place#371: the same rules for one ``/api/places`` record shown to a public caller: no
     link or relation pointing at something hidden, and no geometry lent by an embargoed source
     (or the outline of one lent by a source that may not be redistributed). Mutates ``place``."""
-    refs = _PublicRefs(user)
+    refs = refs or _PublicRefs(user)
     for key, field in (("links", "identifier"), ("relations", "related_place_id")):
         if isinstance(place.get(key), list):
             place[key] = [x for x in place[key]
@@ -797,7 +806,7 @@ def _restrict_public_place(place, user):
     geometries = place.get("geometries")
     if not isinstance(geometries, list):
         return place
-    closed = _closed_namespaces()
+    closed = _closed_namespaces() if closed is None else closed
     kept, dropped = [], False
     for g in geometries:
         source = str((g or {}).get("source") or "").split(":", 1)[0].lower()
@@ -940,10 +949,10 @@ def _withhold_contributed_hits(data, user):
 
 def _add_hit_record_urls(data, user):
     """place#325: ``record_url`` (``/atlas/place/<pk>/``) on each contributed
-    hit that has a beta Record page, for the Atlas's per-record "Record" action
-    (Place List rows; gazetteerInteraction.js recordActionsHtml). Beta viewers
-    only (the endpoint is beta-gated already; checked again so the rule lives
-    with the field). Authority hits get nothing: they have no Record page, and
+    hit that has a Record page, for the Atlas's per-record "Record" action
+    (Place List rows; gazetteerInteraction.js recordActionsHtml). Whoever may open
+    that page: beta users, and everyone with ATLAS_PUBLIC (place#371; the endpoint
+    is gated already, checked again so the rule lives with the field). Authority hits get nothing: they have no Record page, and
     ``_record_urls_for_hits``'s ``/entity/`` fallback is not one.
 
     Visibility: runs after ``_withhold_contributed_hits``, and checks the
@@ -953,7 +962,7 @@ def _add_hit_record_urls(data, user):
     request: nothing here is cached (the gateway response is not cached either).
     At most two queries per response, none when there is no ``whg:`` hit.
     Mutates ``data``."""
-    if not (getattr(user, "is_authenticated", False) and getattr(user, "can_access_beta", False)):
+    if not atlas_open_to(user):
         return data
     hits = data.get("hits")
     if not isinstance(hits, list):
@@ -1029,9 +1038,9 @@ def atlas_place(request):
 
     if contributed is not None:
         place["attribution"] = contributed.attribution
-        # The beta Record page for this contributed record (place#325 Stage 2),
-        # so the modal can open it; absent when the row cannot be found.
-        url = _record_urls_for_hits([{"place_id": pid}]).get(pid) if is_beta(request.user) else None
+        # The Record page for this contributed record (place#325 Stage 2), so the
+        # modal can open it; absent when the row cannot be found.
+        url = _record_urls_for_hits([{"place_id": pid}]).get(pid) if atlas_open_to(request.user) else None
         if url and url.startswith("/atlas/"):
             place["record_url"] = url
         added = _location_provenance_for(pid, request.user)
@@ -1109,19 +1118,20 @@ CONTRIBUTED_NAMESPACES = frozenset({"whg"})
 # sent to sign in and come back (a shared link must survive a sign-in);
 # signed-in users without beta access get the same 404 as every other
 # unpublished beta surface (existence not disclosed, reconciliation_view
-# pattern). Nothing public changes.
+# pattern). With ATLAS_PUBLIC (place#371) it is open to everyone.
 
 def _locus_gate(request):
     """None when the request may proceed; else the response to send."""
     from django.contrib.auth.views import redirect_to_login
     from django.http import Http404
+    if atlas_open_to(request.user):
+        return None
     if not request.user.is_authenticated:
         return redirect_to_login(request.get_full_path())
-    if not request.user.can_access_beta:
-        raise Http404()
-    return None
+    raise Http404()
 
 
+@public_limits("locus", page=True)
 def atlas_locus(request):
     """The unminted locus page: the recipe, human-readable, and its members.
 
@@ -1136,11 +1146,15 @@ def atlas_locus(request):
     refused = _locus_gate(request)
     if refused is not None:
         return refused
+    public = is_public_caller(request.user)
+    # ``public_sections``: About / Elsewhere / Environment for a public caller (only this
+    # route sets it; the minted /entity/locus: pages are as they were).
+    shared = {"public_sections": public, "public_test_note": public}
     token = (request.GET.get(LOCUS_TOKEN_PARAM) or "").strip()
     recipe, canonical_token, error = load_token(token)
     if error is not None:
         return render(request, "search/locus.html", {
-            "error": error, "token": token,
+            "error": error, "token": token, **shared,
         }, status=400)
     # A withdrawn or redacted locus's recipe is not shown from its share link either.
     from search.views_locus import render_suppressed_recipe, suppressed_entry
@@ -1153,10 +1167,13 @@ def atlas_locus(request):
         "token_was_normalised": canonical_token != token,
         "summary": describe_recipe(recipe),
         "resolve_url": "/atlas/locus/resolve/",
-        "existing_locus": existing_locus(recipe),
+        # A recipe's minted page (/entity/locus:) stays beta-only: no link for others.
+        "existing_locus": existing_locus(recipe) if is_beta(request.user) else None,
+        **shared,
     })
 
 
+@atlas_endpoint("search")
 def atlas_locus_resolve(request):
     """Re-run a recipe's retrieval through the gateway: ``POST {"r": token}``.
 
@@ -1172,11 +1189,13 @@ def atlas_locus_resolve(request):
     recipe adapter and must canonicalise to the recipe's own retrieval; a
     resolver that cannot reproduce the question refuses (500, said plainly)
     rather than answer a different one.
+
+    A public caller (ATLAS_PUBLIC) is charged as for a search and gets the same
+    narrowing as ``atlas_search``; the round-trip check is made on the recipe's
+    own values for whatever was narrowed.
     """
     from search.locus import (LOCUS_TOKEN_PARAM, load_token, retrieval_round_trips,
                               search_options_for_retrieval)
-    if not (request.user.is_authenticated and request.user.can_access_beta):
-        return JsonResponse({"error": "beta access required"}, status=403)
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
     try:
@@ -1195,11 +1214,26 @@ def atlas_locus_resolve(request):
 
     options = search_options_for_retrieval(recipe["retrieval"])
     options["include_links"] = True     # Wikipedia links for the cluster's wd: members (not in the recipe)
+    asked = dict(options)
+    if not is_beta(request.user):
+        _clamp_public_paging(options)
+        emptied = (_withhold_embargoed_scope(options, request.user)
+                   or _withhold_hidden_containers(options, request.user)
+                   or _withhold_hidden_dataset_scope(options, request.user))
+        if emptied is not None:
+            return JsonResponse({**json.loads(emptied.content), "recipe": recipe})
     resp = _gateway_search_response(options, request.user, extra={"recipe": recipe})
     if resp.status_code != 200:
         return resp
     data = json.loads(resp.content)
-    drift = retrieval_round_trips(recipe, data.get("request") or {})
+    sent = dict(data.get("request") or {})
+    for key in ("namespaces", "contained_in", "size"):     # what the public rules may narrow
+        if options.get(key) != asked.get(key):
+            if key in asked:
+                sent[key] = asked[key]
+            else:
+                sent.pop(key, None)
+    drift = retrieval_round_trips(recipe, sent)
     if drift is not None:
         logger.error("atlas_locus_resolve: %s (token %s…)", drift, canonical_token[:40])
         return JsonResponse({

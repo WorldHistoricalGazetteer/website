@@ -90,3 +90,12 @@ def principles_page(request):
         'PRINCIPLES_PAGE_ENABLED': enabled,
         'PRINCIPLES_IN_MENU': enabled or is_staff,
     }
+
+
+def atlas_menu(request):
+    """Whether the navbar shows the Atlas and Gazetteers links (place#371): beta users, and
+    everyone with ATLAS_PUBLIC on. Lazy: most responses never look."""
+    from django.utils.functional import SimpleLazyObject
+    from search.atlas_access import atlas_open_to
+    user = getattr(request, "user", None)
+    return {"atlas_menu": SimpleLazyObject(lambda: bool(atlas_open_to(user)))}

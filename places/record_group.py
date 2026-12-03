@@ -185,7 +185,7 @@ def gateway_members(aggregate_entries: list, user=None) -> list:
     from api.models import GazetteerRegistryEntry
     from django.contrib.gis.geos import GEOSGeometry
 
-    from places.concordance import _anonymous_open, anonymous_gateway_namespaces
+    from places.concordance import _anonymous_open, anonymous_gateway_namespaces, restrict_for_public
 
     ids = [str(m["place_id"]) for m in aggregate_entries]
     got, status = {}, "full"
@@ -202,6 +202,7 @@ def gateway_members(aggregate_entries: list, user=None) -> list:
                 status = "disabled"
             elif meta.get("error"):
                 status = "unavailable"
+    restrict_for_public(got, user)
     names_by_ns = dict(GazetteerRegistryEntry.objects.visible_to(user)
                        .filter(namespace__in={i.split(":", 1)[0] for i in ids})
                        .exclude(entry_class="dataset").values_list("namespace", "name"))

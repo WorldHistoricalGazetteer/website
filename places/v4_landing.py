@@ -36,6 +36,8 @@ from django.conf import settings
 from django.http import HttpResponsePermanentRedirect, HttpResponseRedirect
 from django.urls import reverse
 
+from search.atlas_access import atlas_public
+
 SETTING = "V4_LANDING_ENABLED"
 
 # DIRECTION CHANGED 2026-12-02 (place#365, supersedes place#172): the whg_id
@@ -158,8 +160,10 @@ def portal_pid_view(legacy_view):
 
 def record_page_open_to(user) -> bool:
     """Whether ``user`` may open the Record page at all (which records, is the
-    visibility rule's business): beta users always; everyone once v4 lands."""
-    if v4_landing_enabled():
+    visibility rule's business): beta users always; everyone once v4 lands, or with
+    the public Atlas switch on (``ATLAS_PUBLIC``, place#371, which turns on nothing
+    else in this module)."""
+    if v4_landing_enabled() or atlas_public():
         return True
     return bool(user.is_authenticated and getattr(user, "can_access_beta", False))
 

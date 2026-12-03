@@ -503,14 +503,16 @@ CLUSTERING_PARAMS_PROBE = {"query": "London", "mode": "exact", "size": 1,
                            "include_clustering_fields": True}
 
 
-def crc_clustering_params(user=None, timeout: float = 1.5) -> tuple[dict | None, str | None]:
+def crc_clustering_params(user=None, timeout: float = 1.5,
+                          allow_anonymous: bool = False) -> tuple[dict | None, str | None]:
     """The gateway's current ``clustering_params``: the same block ``POST
     /api/search`` hands the Atlas (``atlas_search``), read with one tiny probe
     search and a SHORT timeout, no retry, so a caller rendering a page is never
     held up for long. Returns ``(params, failure)``; ``failure`` is
     ``"disabled"``, ``"timeout"``, ``"unreachable"``, ``"error"`` or
-    ``"no_params"`` (the gateway answered without the block)."""
-    if not _is_enabled(user):
+    ``"no_params"`` (the gateway answered without the block). ``allow_anonymous``: the public
+    Record page (place#371); the probe is a fixed query, derived from no record."""
+    if not _is_enabled(user, allow_anonymous=allow_anonymous):
         return None, "disabled"
     url = f"{_gateway_url()}/api/search"
     try:

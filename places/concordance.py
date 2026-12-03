@@ -344,13 +344,25 @@ def anonymous_gateway_namespaces() -> set[str]:
 
 
 def _anonymous_open(user) -> bool:
-    """True when ``user`` is signed out AND the public Record page is on, i.e. when
-    ``anonymous_gateway_namespaces`` may be asked for. Flag off: unchanged (no
-    anonymous gateway call at all)."""
+    """True when ``user`` is signed out AND the public Record page is on (the v4 release
+    switch, or ATLAS_PUBLIC), i.e. when ``anonymous_gateway_namespaces`` may be asked for.
+    Both off: unchanged (no anonymous gateway call at all)."""
     if getattr(user, "is_authenticated", False):
         return False
     from places.v4_landing import v4_landing_enabled
-    return v4_landing_enabled()
+    from search.atlas_access import atlas_public
+    return v4_landing_enabled() or atlas_public()
+
+
+def restrict_for_public(records: dict, user) -> dict:
+    """place#371: gateway records read for a public Atlas caller lose what ``/atlas/place/``
+    would not show them (geometry lent by an embargoed source, links into one, outlines of a
+    source that may not be redistributed). Anyone else: untouched."""
+    from search.atlas_access import is_public_caller
+    if records and is_public_caller(user):
+        from search.views import restrict_public_places
+        restrict_public_places(records.values(), user)
+    return records
 
 
 def _gateway_has_geometry(rec: dict) -> bool:
@@ -481,7 +493,8 @@ def resolve_targets(curies: Iterable[str], user=None, use_gateway: bool = True,
                    for i in range(0, len(grp), GATEWAY_BATCH)]
         for batch, anon in batches:
             meta: dict = {}
-            got = crc_fetch_places(batch, user=user, allow_anonymous=anon, meta=meta)
+            got = restrict_for_public(
+                crc_fetch_places(batch, user=user, allow_anonymous=anon, meta=meta), user)
             if meta.get("disabled"):
                 # Two causes, worded differently on the page: the server has no
                 # gateway ("not_configured"), or the caller is signed out

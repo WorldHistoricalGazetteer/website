@@ -129,13 +129,15 @@ def record_default_clustering(user=None) -> dict:
     caller must LABEL which it got; the numbers differ."""
     from django.core.cache import cache
     from api.crc_client import crc_clustering_params
+    from search.atlas_access import atlas_public
 
     try:
         hit = cache.get(GATEWAY_PARAMS_CACHE_KEY)
     except Exception:  # noqa: BLE001 — a broken cache must not break the page
         hit = None
     if hit is None:
-        params, failure = crc_clustering_params(user=user, timeout=GATEWAY_PARAMS_TIMEOUT)
+        public = {"allow_anonymous": True} if atlas_public() else {}
+        params, failure = crc_clustering_params(user=user, timeout=GATEWAY_PARAMS_TIMEOUT, **public)
         hit = {"params": params} if params is not None else {"failure": failure}
         # "disabled" depends on the asker, so it is never cached for everyone.
         if failure != "disabled":
