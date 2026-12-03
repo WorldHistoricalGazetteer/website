@@ -30,6 +30,7 @@ from django.shortcuts import render
 from django.urls import reverse
 
 from api.dataset_access import get_visible_place_or_404
+from places.utils import span_pairs
 from search.atlas_access import atlas_public, is_public_caller, public_limits
 
 logger = logging.getLogger(__name__)
@@ -171,7 +172,8 @@ def _when_text(when) -> str:
     if not isinstance(when, dict):
         return ""
     spans = []
-    for ts in when.get("timespans") or []:
+    given = when.get("timespans")
+    for ts in given if isinstance(given, list) else []:
         if not isinstance(ts, dict):
             continue
 
@@ -241,33 +243,18 @@ def _display_depictions(depictions):
     return out
 
 
-def _withhold_hidden_references(record: dict, location: dict, user) -> None:
+def _withhold_hidden_references(record: dict, user) -> None:
     """place#371: a public caller is not shown the contributed links and relations pointing
-    at something they may not see (an embargoed source, a hidden dataset), nor the label of a
-    location adopted from an embargoed source, as on ``/atlas/place/``. Mutates both."""
+    at something they may not see (an embargoed source, a hidden record or dataset), as on
+    ``/atlas/place/``. Mutates ``record``."""
     from search.views import _PublicRefs
     refs = _PublicRefs(user)
-    for key, fields in (("links", ("identifier",)), ("related", ("relationTo", "relation_to"))):
+    keys = (("links", ("identifier",)), ("related", ("relationTo", "relation_to")))
+    refs.prime([x.get(f) for key, fields in keys for x in record.get(key) or []
+                if isinstance(x, dict) for f in fields])
+    for key, fields in keys:
         record[key] = [x for x in record.get(key) or []
                        if not (isinstance(x, dict) and any(refs.hides(x.get(f)) for f in fields))]
-    if refs.namespaces:
-        from api.models import GazetteerRegistryEntry
-        from datasets.location_adoption import SOURCE_LABELS
-        names = {SOURCE_LABELS.get(ns, ns) for ns in refs.namespaces}
-        names |= set(GazetteerRegistryEntry.objects.filter(namespace__in=refs.namespaces)
-                     .values_list("name", flat=True))
-        location["added_locations"] = [a for a in location["added_locations"]
-                                       if a.get("source_label") not in names]
-
-
-def _withhold_hidden_entries(conc: dict, user) -> None:
-    """place#371: drop concordance entries that name something this caller may not see."""
-    from search.views import _PublicRefs
-    refs = _PublicRefs(user)
-    for key in ("outbound", "inbound", "cocited", "distinct"):
-        conc[key] = [e for e in conc.get(key) or []
-                     if not any(refs.hides(e.get(f))
-                                for f in ("identifier", "identifier_raw", "cocited_identifier"))]
 
 
 def _record_payload(place) -> dict:
@@ -292,18 +279,22 @@ def _record_payload(place) -> dict:
     return record
 
 
-def _location_provenance(place):
-    from datasets.location_adoption import ADOPTED, provenance
+def _location_provenance(place, viewer=None):
+    from datasets.location_adoption import ADOPTED, from_hidden_source, hidden_sources, provenance
+    from datasets.location_index import person_shown
+    hidden = hidden_sources(viewer)
     own, added = 0, []
     for g in place.geoms.select_related("reviewer"):
         p = provenance(g)
         if p is None:
             own += 1
             continue
+        if from_hidden_source(g.jsonb, hidden):  # not said to exist (place#371)
+            continue
         added.append({"kind": p["kind"], "adopted": p["kind"] == ADOPTED,
                       "source_label": p.get("source_label"), "terms": p.get("terms"),
                       "match": p.get("match"), "date": g.create_date,
-                      "by": getattr(g.reviewer, "name", None) or getattr(g.reviewer, "username", "")})
+                      "by": person_shown(g, viewer)})
     return {"own_geom_count": own, "added_locations": added}
 
 
@@ -322,11 +313,11 @@ def atlas_record_page(request, pk):
         raise Http404("Not found")
     place = get_visible_place_or_404(request.user, pk=pk)
     record = _record_payload(place)
-    location = _location_provenance(place)
+    location = _location_provenance(place, request.user)
     public_caller = is_public_caller(request.user)
     if public_caller:
-        _withhold_hidden_references(record, location, request.user)
-    timespans = [f"{a} to {b}" if a != b else str(a) for a, b in (record.get("timespans") or [])
+        _withhold_hidden_references(record, request.user)
+    timespans = [f"{a} to {b}" if a != b else str(a) for a, b in span_pairs(record.get("timespans"))
                  if a is not None]
     explore = explore_similar_url(place)
     links = _display_links(record.get("links"))
@@ -392,7 +383,8 @@ def atlas_record_concordance(request, pk):
     except Http404:
         return JsonResponse({"error": "not found", "id": pk}, status=404)
 
-    from places.concordance import PROVENANCE_LABELS, _repr_points, cached_concordance
+    from places.concordance import (PROVENANCE_LABELS, _repr_points, cached_concordance,
+                                    withhold_hidden_entries)
 
     t0 = time.monotonic()
     # Shared with the gloss and environment endpoints (one build per record and viewer
@@ -402,9 +394,9 @@ def atlas_record_concordance(request, pk):
     if conc is None:
         return JsonResponse({"public": False, "place_id": place.pk, "elapsed_ms": elapsed_ms})
     if is_public_caller(request.user):
-        _withhold_hidden_entries(conc, request.user)
+        withhold_hidden_entries(conc, request.user)
     conc["public"] = True
-    conc["record"]["repr_point"] = _repr_points([place.pk]).get(place.pk)
+    conc["record"]["repr_point"] = _repr_points([place.pk], request.user).get(place.pk)
     conc["elapsed_ms"] = elapsed_ms
     conc["provenance_labels"] = PROVENANCE_LABELS
     conc["explore_similar"] = explore_similar_url(place)

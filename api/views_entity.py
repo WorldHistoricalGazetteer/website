@@ -760,7 +760,7 @@ def _lpf_timespans(when):
     return out
 
 
-def _contributed_popup_payload(place, place_id):
+def _contributed_popup_payload(place, place_id, viewer=None):
     """A contributed record in the gateway's flat PlaceDetail shape, the one the
     Atlas popup renderer reads (place#329), built from the rows already
     prefetched by ``place_feature_queryset``. ``variant=popup`` only: every
@@ -811,10 +811,11 @@ def _contributed_popup_payload(place, place_id):
         for w in place.whens.all():
             timespans.extend(_lpf_timespans(jb(w)))
 
-    geometries = []
+    from datasets.location_adoption import from_hidden_source, hidden_sources
+    geometries, hidden = [], hidden_sources(viewer)
     for g in place.geoms.all():
         j = jb(g)
-        if not j.get("type"):
+        if not j.get("type") or from_hidden_source(j, hidden):
             continue
         geom = {"geom": {"type": j["type"]}}
         spans = _lpf_timespans(j.get("when"))
@@ -867,7 +868,7 @@ def _contributed_popup_payload(place, place_id):
     # place#350: a location adopted from a matched place, or placed on the map by the owner, is
     # labelled as such (the Record page's wording), read from the live rows.
     from datasets.location_index import location_labels
-    added = location_labels(place, place.geoms.all())
+    added = location_labels(place, place.geoms.all(), viewer=viewer)
     if added:
         out["location_provenance"] = added
     return out
@@ -956,7 +957,7 @@ class EntityFeatureView(PublicEntityReadAPIView):
         if popup:
             ds_pk, src_id = obj.dataset.pk, str(obj.src_id or "").strip()
             pid = f"whg:{ds_pk}:{src_id}" if src_id else f"whg:{obj.pk}"
-            data = _contributed_popup_payload(obj, pid)
+            data = _contributed_popup_payload(obj, pid, viewer)
             record_url = _popup_record_url(request, obj)
             if record_url:
                 data["record_url"] = record_url

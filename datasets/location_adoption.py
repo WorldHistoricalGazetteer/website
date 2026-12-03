@@ -27,6 +27,7 @@ dataset must have a licence. Anything that fails is a reference: id, link and ci
 ``provenance``); a geometry the contributor loaded can never be removed through it.
 """
 import math
+import re
 
 from django.db import transaction
 from django.utils import timezone
@@ -84,6 +85,56 @@ def provenance(g):
     j = g.jsonb if isinstance(g.jsonb, dict) else {}
     p = j.get("provenance")
     return p if isinstance(p, dict) and p.get("kind") in (ADOPTED, PLACED) else None
+
+
+# place#371: a location adopted from a source that is under an embargo the viewer may not see is
+# not shown to them, and never leaves WHG for anyone else. Keyed on the stored source NAMESPACE.
+
+def hidden_sources(user=None) -> set:
+    """Embargoed namespaces ``user`` may not see, lower-cased; ``None`` is an anonymous caller."""
+    from api.models import GazetteerRegistryEntry
+    return {str(n).lower() for n in GazetteerRegistryEntry.objects.hidden_namespaces_for(user)}
+
+
+def from_hidden_source(jsonb, hidden) -> bool:
+    """Whether a ``PlaceGeom.jsonb`` is a location adopted from one of the ``hidden`` sources."""
+    p = jsonb.get("provenance") if hidden and isinstance(jsonb, dict) else None
+    return bool(isinstance(p, dict) and p.get("kind") == ADOPTED
+                and str(p.get("source") or "").lower() in hidden)
+
+
+def records_with_hidden_location(ids, hidden) -> set:
+    """Of the contributed record ids given (the index's ``whg:<dataset>:<src_id>``, or
+    ``whg:<pk>``), those whose record carries a location adopted from a ``hidden`` source.
+    The index holds the contributor's record without provenance, so what it returns for these
+    cannot be told apart there and has to be recognised from the live rows. Two queries."""
+    if not hidden:
+        return set()
+    from django.db.models import Q
+    from api.dataset_access import parse_contributed_id
+    from places.models import Place, PlaceGeom
+    q, wanted = Q(), {}
+    for pid in {str(i) for i in ids if str(i).lower().startswith("whg:")}:
+        parsed = parse_contributed_id(pid)
+        if parsed:
+            ds, src = parsed
+            wanted[pid] = [(ds, src), None]
+            q |= Q(dataset__id=ds, src_id=src)
+            head, _, tail = src.rpartition(":")     # a duplicated src_id is indexed ``<src>:<pk>``
+            if head and re.fullmatch(r"[0-9]{1,15}", tail):
+                wanted[pid][1] = int(tail)
+                q |= Q(dataset__id=ds, pk=int(tail))
+        elif re.fullmatch(r"[0-9]{1,15}", pid[4:]):
+            wanted[pid] = [None, int(pid[4:])]
+            q |= Q(pk=int(pid[4:]))
+    if not wanted:
+        return set()
+    places = list(Place.objects.filter(q).values_list("pk", "dataset__id", "src_id"))
+    lent = {pk for pk, j in PlaceGeom.objects.filter(
+        place_id__in=[p[0] for p in places], jsonb__provenance__kind=ADOPTED)
+        .values_list("place_id", "jsonb") if from_hidden_source(j, hidden)}
+    keys = {(ds, src) for pk, ds, src in places if pk in lent}
+    return {pid for pid, (key, pk) in wanted.items() if key in keys or pk in lent}
 
 
 def location_info(place, geoms=None):

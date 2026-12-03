@@ -275,17 +275,22 @@ def _record_summary(p) -> dict:
     }
 
 
-def _repr_points(place_ids: Iterable[int]) -> dict[int, list]:
+def _repr_points(place_ids: Iterable[int], user=None) -> dict[int, list]:
     """Representative point ([lon, lat]) per place that has any geometry, as
-    ``Place.repr_point`` computes it, in one query."""
+    ``Place.repr_point`` computes it, in one query. A location adopted from a source hidden
+    from ``user`` (none: an anonymous caller) is left out (place#371)."""
+    from datasets.location_adoption import from_hidden_source, hidden_sources
     from django.contrib.gis.geos import GeometryCollection
     from places.models import PlaceGeom
     ids = list({int(i) for i in place_ids})
     if not ids:
         return {}
     by_place: dict[int, list] = {}
-    for pid, g in PlaceGeom.objects.filter(place_id__in=ids, geom__isnull=False).values_list("place_id", "geom"):
-        by_place.setdefault(pid, []).append(g)
+    hidden = hidden_sources(user)
+    for pid, g, j in (PlaceGeom.objects.filter(place_id__in=ids, geom__isnull=False)
+                      .values_list("place_id", "geom", "jsonb")):
+        if not from_hidden_source(j, hidden):
+            by_place.setdefault(pid, []).append(g)
     out = {}
     for pid, geoms in by_place.items():
         try:
@@ -363,6 +368,47 @@ def restrict_for_public(records: dict, user) -> dict:
         from search.views import restrict_public_places
         restrict_public_places(records.values(), user)
     return records
+
+
+def withhold_hidden_entries(conc: dict, user) -> None:
+    """place#371: drop from a concordance what names something this PUBLIC caller may not see:
+    the entries of every list, the record's own identifiers, and the aggregated records, which
+    must be exactly those the remaining entries reach. Mutates ``conc``'s top-level keys only
+    (the lists are replaced, so a cached copy is not changed)."""
+    from search.views import _PublicRefs
+    refs = _PublicRefs(user)
+    lists = ("outbound", "inbound", "cocited", "distinct")
+    fields = ("identifier", "identifier_raw", "cocited_identifier")
+    agg = conc.get("aggregate") or []
+    refs.prime([e.get(f) for key in lists for e in conc.get(key) or [] for f in fields]
+               + list(conc.get("self_identifiers") or [])
+               + [f"whg:{m.get('place_id')}" for m in agg if m.get("via") == "postgres"])
+
+    def named(m):
+        pid = m.get("place_id")
+        return f"whg:{pid}" if m.get("via") == "postgres" else str(pid)
+
+    def reached(e):
+        if not e.get("aggregates"):
+            return []
+        if e.get("direction") == "inbound" or "target" not in e:
+            if e.get("source") != "attestation" and e.get("record"):
+                return [("postgres", e["record"].get("place_id"))]
+        t = e.get("target") or {}
+        if t.get("status") != "resolved":
+            return []
+        return [(t.get("via"), r.get("place_id")) for r in t.get("records") or []]
+
+    before = set()
+    for key in lists:
+        for e in conc.get(key) or []:
+            before.update(reached(e))
+        conc[key] = [e for e in conc.get(key) or [] if not any(refs.hides(e.get(f)) for f in fields)]
+    kept = {pair for key in ("outbound", "inbound") for e in conc[key] for pair in reached(e)}
+    conc["aggregate"] = [m for m in agg if not refs.hides(named(m))
+                         and ((m.get("via"), m.get("place_id")) in kept
+                              or (m.get("via"), m.get("place_id")) not in before)]
+    conc["self_identifiers"] = [i for i in conc.get("self_identifiers") or [] if not refs.hides(i)]
 
 
 def _gateway_has_geometry(rec: dict) -> bool:
@@ -460,7 +506,7 @@ def resolve_targets(curies: Iterable[str], user=None, use_gateway: bool = True,
                         pg_hits.setdefault(c, []).append(cand_by_id[pid])
 
     if pg_hits:
-        points = _repr_points(p.id for ps in pg_hits.values() for p in ps)
+        points = _repr_points((p.id for ps in pg_hits.values() for p in ps), user)
         for c, ps in pg_hits.items():
             recs = []
             for p in sorted(ps, key=lambda x: x.id):
@@ -536,7 +582,7 @@ def resolve_targets(curies: Iterable[str], user=None, use_gateway: bool = True,
 # record's own visibility is re-checked on every hit, so a record that stops being
 # public stops rendering at once.
 CONCORDANCE_CACHE_TTL = 120
-CONCORDANCE_CACHE_VERSION = 1
+CONCORDANCE_CACHE_VERSION = 2
 
 
 def viewer_class(user) -> str:
@@ -809,7 +855,7 @@ def build_concordance(place, user=None, use_gateway: bool = True) -> Optional[di
     partner_ids.discard(place.id)
     partners = {p.id: p for p in Place.objects.filter(id__in=partner_ids)
                 .filter(_visible_places_q()).select_related("dataset")}
-    points = _repr_points(partners)
+    points = _repr_points(partners, user)
     own_ds = record["dataset_id"]
     for r in cm_rows:
         pid = r.place_b_id if r.place_a_id == place.id else r.place_a_id
@@ -903,7 +949,7 @@ def build_concordance(place, user=None, use_gateway: bool = True) -> Optional[di
     raw = link_rows(inbound_strings, INBOUND_LIMIT)
     out["truncated"]["inbound"] = len(raw) > INBOUND_LIMIT
     in_rows = [r for r in raw[:INBOUND_LIMIT] if not_self(r)]
-    points = _repr_points({r.place_id for r in in_rows})
+    points = _repr_points({r.place_id for r in in_rows}, user)
     inbound_rows = []
     for row in in_rows:
         agg, base = entry_base(row, points)
@@ -915,7 +961,7 @@ def build_concordance(place, user=None, use_gateway: bool = True) -> Optional[di
     raw = link_rows(set(cocite_map), COCITED_LIMIT, exclude_ids=inbound_ids | tier1_ids)
     out["truncated"]["cocited"] = len(raw) > COCITED_LIMIT
     co_rows = [r for r in raw[:COCITED_LIMIT] if not_self(r)]
-    points = _repr_points({r.place_id for r in co_rows})
+    points = _repr_points({r.place_id for r in co_rows}, user)
     cocited_rows = []
     for row in co_rows:
         _agg, base = entry_base(row, points)

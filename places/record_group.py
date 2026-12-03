@@ -39,8 +39,9 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 GROUP_CACHE_TTL = 120     # = CONCORDANCE_CACHE_TTL: the group cannot outlive its concordance by much
-GROUP_CACHE_VERSION = 5  # 2: members carry ``offsite`` (mark_offsite); 3: ``truncated``; 4: viewer class;
-#                          5: wd: gateway members carry ``wikipedia`` (place#325 Stage 5)
+GROUP_CACHE_VERSION = 6  # 2: members carry ``offsite`` (mark_offsite); 3: ``truncated``; 4: viewer class;
+#                          5: wd: gateway members carry ``wikipedia`` (place#325 Stage 5);
+#                          6: hidden adopted locations left out, ``offsite_location`` (place#371)
 GATEWAY_BATCH = 50
 
 # GeoNames feature classes: the only gateway namespace whose `types.label` is a place
@@ -62,10 +63,18 @@ def _years_from_minmax(minmax, timespans=None) -> Optional[list]:
     vals = []
     if isinstance(minmax, (list, tuple)):
         vals += [v for v in minmax if isinstance(v, int) and not isinstance(v, bool)]
-    for ts in timespans or []:
+    for ts in timespans if isinstance(timespans, (list, tuple)) else []:
         if isinstance(ts, (list, tuple)):
             vals += [v for v in ts if isinstance(v, int) and not isinstance(v, bool)]
     return [min(vals), max(vals)] if vals else None
+
+
+def _items(value) -> list:
+    """``value`` if it is a list: what arrives from outside may be anything."""
+    return value if isinstance(value, list) else []
+
+
+_MAX_YEAR = 10 ** 11     # beyond any date WHG holds, and short of anything that cannot be written
 
 
 def years_from_gateway(rec: dict) -> Optional[list]:
@@ -73,7 +82,7 @@ def years_from_gateway(rec: dict) -> Optional[list]:
     tr = rec.get("temporal_range")
     if isinstance(tr, (list, tuple)):
         vals += [v for v in tr if isinstance(v, int) and not isinstance(v, bool)]
-    for ts in rec.get("timespans") or []:
+    for ts in _items(rec.get("timespans")):
         if isinstance(ts, dict):
             for b in ("start", "end"):
                 v = ts.get(b)
@@ -82,8 +91,9 @@ def years_from_gateway(rec: dict) -> Optional[list]:
                 try:
                     if v is not None and not isinstance(v, bool):
                         vals.append(int(v))
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     pass
+    vals = [v for v in vals if -_MAX_YEAR <= v <= _MAX_YEAR]
     return [min(vals), max(vals)] if vals else None
 
 
@@ -96,7 +106,7 @@ def gateway_types(rec: dict, namespace: str) -> list:
     durable fix."""
     out = []
     ns = (namespace or "").lower()
-    for t in rec.get("types") or []:
+    for t in _items(rec.get("types")):
         label = t.get("label") if isinstance(t, dict) else t
         label = _clean(label)
         if not label:
@@ -114,7 +124,7 @@ def gateway_types(rec: dict, namespace: str) -> list:
 
 def gateway_names(rec: dict) -> list:
     out = []
-    for n in rec.get("names") or []:
+    for n in _items(rec.get("names")):
         label = n.get("label") if isinstance(n, dict) else n
         label = _clean(label)
         if label:
@@ -135,8 +145,10 @@ def _point_and_hull(geoms):
         return None, None
 
 
-def postgres_members(pks: list, *, record_pk: int) -> dict:
-    """Full members for WHG records, by pk, in four queries."""
+def postgres_members(pks: list, *, record_pk: int, user=None) -> dict:
+    """Full members for WHG records, by pk, in four queries. A location adopted from a source
+    hidden from ``user`` is left out (place#371); one hidden from an anonymous caller only is
+    kept for this viewer and ``offsite_location`` carries what may leave WHG instead."""
     from places.models import Place, PlaceGeom, PlaceName, PlaceRelated, PlaceType
     pks = list(dict.fromkeys(int(p) for p in pks))
     if not pks:
@@ -158,8 +170,17 @@ def postgres_members(pks: list, *, record_pk: int) -> dict:
         label = _clean(j.get("label") or j.get("relationTo") or j.get("relation_to"))
         if rel in PART_OF_RELATIONS and label:
             parts.setdefault(pid, []).append(label)
-    for pid, g in PlaceGeom.objects.filter(place_id__in=pks, geom__isnull=False).values_list("place_id", "geom"):
-        geoms.setdefault(pid, []).append(g)
+    from datasets.location_adoption import from_hidden_source, hidden_sources
+    hidden, outside_hidden = hidden_sources(user), hidden_sources(None)
+    outside, lent = {}, set()
+    for pid, g, j in (PlaceGeom.objects.filter(place_id__in=pks, geom__isnull=False)
+                      .values_list("place_id", "geom", "jsonb")):
+        if from_hidden_source(j, outside_hidden):
+            lent.add(pid)
+        else:
+            outside.setdefault(pid, []).append(g)
+        if not from_hidden_source(j, hidden):
+            geoms.setdefault(pid, []).append(g)
     out = {}
     for pk, p in places.items():
         rp, hull = _point_and_hull(geoms.get(pk, []))
@@ -174,6 +195,8 @@ def postgres_members(pks: list, *, record_pk: int) -> dict:
             "part_of": list(dict.fromkeys(parts.get(pk, []))),
             "repr_point": rp, "hull_wkt": hull, "detail": "full",
         }
+        if pk in lent:
+            out[pk]["offsite_location"] = list(_point_and_hull(outside.get(pk, [])))
     return out
 
 
@@ -287,8 +310,15 @@ def mark_offsite(members: list) -> list:
     anon_ns = set(GazetteerRegistryEntry.objects.visible_to(None).filter(namespace__in=nss)
                   .exclude(entry_class="dataset").values_list("namespace", flat=True)) if nss else set()
     hidden = None
+    # place#371: a record whose location was adopted from a source an anonymous caller may not
+    # see: the record may be visible, its location is not, and does not leave WHG.
+    from datasets.location_adoption import hidden_sources, records_with_hidden_location
+    lent = records_with_hidden_location([m.get("key") for m in members if ns_of(m) == "whg"],
+                                        hidden_sources(None))
     for m in members:
         key, ns = str(m.get("key") or ""), ns_of(m)
+        if key in lent:
+            m.setdefault("offsite_location", [None, None])
         if ns == "whg":
             if key in pks:
                 ok = pks[key] in visible_pks
@@ -301,9 +331,18 @@ def mark_offsite(members: list) -> list:
     return members
 
 
+def outside_view(m: dict) -> dict:
+    """``m`` as it may leave WHG: its location replaced by ``offsite_location`` where set."""
+    if "offsite_location" not in m:
+        return m
+    rp, hull = m["offsite_location"]
+    return {**m, "repr_point": rp, "hull_wkt": hull}
+
+
 def offsite_members(members: list) -> list:
-    """The members ``mark_offsite`` cleared; an unmarked member is NOT cleared."""
-    return [m for m in members if m.get("offsite") is True]
+    """The members ``mark_offsite`` cleared, as they may be sent (``outside_view``); an
+    unmarked member is NOT cleared."""
+    return [outside_view(m) for m in members if m.get("offsite") is True]
 
 
 def build_record_group(place, user=None) -> dict:
@@ -314,10 +353,14 @@ def build_record_group(place, user=None) -> dict:
     conc = cached_concordance(place, user=user)
     if conc is None:
         return {"public": False, "members": [], "n_equivalents": 0, "unresolved": 0, "truncated": False}
+    from search.atlas_access import is_public_caller
+    if is_public_caller(user):       # the same members the concordance shows them (place#371)
+        from places.concordance import withhold_hidden_entries
+        withhold_hidden_entries(conc, user)
     agg = conc.get("aggregate") or []
     pg_ids = [m["place_id"] for m in agg if m.get("via") == "postgres" and isinstance(m.get("place_id"), int)]
     gw = [m for m in agg if m.get("via") == "gateway"]
-    pg = postgres_members([place.pk] + pg_ids, record_pk=place.pk)
+    pg = postgres_members([place.pk] + pg_ids, record_pk=place.pk, user=user)
     for pk in pg_ids:
         if pk in pg:
             pg[pk]["tiers"] = next((m.get("tiers") for m in agg if m.get("place_id") == pk), [])

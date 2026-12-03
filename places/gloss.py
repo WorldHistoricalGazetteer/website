@@ -295,7 +295,7 @@ def member_from_hit(hit: dict) -> Optional[dict]:
     """A gloss/EDOP member from a locus page's posted hit, or None if it is unusable.
     Only plain values are kept, each capped, so the endpoint never echoes arbitrary
     structures."""
-    from places.record_group import gateway_names, gateway_types, years_from_gateway
+    from places.record_group import _items, gateway_names, gateway_types, years_from_gateway
 
     if not isinstance(hit, dict):
         return None
@@ -308,12 +308,12 @@ def member_from_hit(hit: dict) -> Optional[dict]:
     from api.edop_client import valid_point
     point = [float(rp[0]), float(rp[1])] if valid_point(rp) else None
     years = years_from_gateway(hit)
-    ccodes = sorted({str(c)[:3] for c in (hit.get("ccodes") or [])[:20] if isinstance(c, str) and c})
-    names = gateway_names({"names": (hit.get("names") or [])[:50]})
+    ccodes = sorted({str(c)[:3] for c in _items(hit.get("ccodes"))[:20] if isinstance(c, str) and c})
+    names = gateway_names({"names": _items(hit.get("names"))[:50]})
     out = {"key": pid, "place_id": pid, "title": title, "source": ns or "unknown source", "namespace": ns,
            "via": "gateway", "is_record": False,
            "names": list(dict.fromkeys([title] + [x[:300] for x in names])),
-           "types": gateway_types({"types": (hit.get("types") or [])[:30]}, ns)[:30],
+           "types": gateway_types({"types": _items(hit.get("types"))[:30]}, ns)[:30],
            "ccodes": ccodes, "years": years, "part_of": [], "repr_point": point, "hull_wkt": None,
            "detail": "full"}
     # place#325 Stage 5: a wd: hit's Wikipedia sitelinks, only if the hit carried `links`

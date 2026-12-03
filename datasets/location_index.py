@@ -26,8 +26,27 @@ logger = logging.getLogger(__name__)
 REFRESH_DELAY_S = 120
 
 
-def _by(g):
+ANONYMOUS_NAME = "a WHG contributor"
+
+
+def person_shown(g, viewer=None):
+    """Who adopted or placed ``g``, as ``viewer`` may read it: the name where the Links rule
+    would give it (``places.record_links.shows_attester_name``: beta users, the person
+    themselves, and everyone once they have opted in), else "a WHG contributor"."""
+    from places.record_links import shows_attester_name
+    if g.reviewer is None:
+        return ""
+    if not shows_attester_name(g.reviewer, viewer):
+        return ANONYMOUS_NAME
     return getattr(g.reviewer, "name", None) or getattr(g.reviewer, "username", "") or ""
+
+
+def _by(g, viewer):
+    # The popup is public with the public Atlas off too, and is unchanged then.
+    from search.atlas_access import atlas_public
+    if not atlas_public():
+        return getattr(g.reviewer, "name", None) or getattr(g.reviewer, "username", "") or ""
+    return person_shown(g, viewer)
 
 
 def location_label(kind, source_label, terms, date, by):
@@ -39,17 +58,22 @@ def location_label(kind, source_label, terms, date, by):
     return f"Location placed on the map {when} by {by} (approximate)"
 
 
-def location_labels(place, geoms=None):
+def location_labels(place, geoms=None, viewer=None):
     """The record's adopted or placed locations as ``[{kind, source, source_label, terms, date,
     by, label}]``; empty when every location is the contributor's own (or there is none).
-    ``geoms`` lets a caller pass rows it has already prefetched."""
-    from datasets.location_adoption import provenance
-    out = []
+    ``geoms`` lets a caller pass rows it has already prefetched. ``viewer`` (none: an
+    anonymous caller) is not told of a location adopted from a source hidden from them
+    (place#371), nor given a name they may not read (``person_shown``)."""
+    from datasets.location_adoption import from_hidden_source, hidden_sources, provenance
+    out, hidden = [], None
     for g in (place.geoms.all() if geoms is None else geoms):
         p = provenance(g)
         if p is None:
             continue
-        by = _by(g)
+        hidden = hidden_sources(viewer) if hidden is None else hidden
+        if from_hidden_source(g.jsonb, hidden):
+            continue
+        by = _by(g, viewer)
         out.append({"kind": p["kind"], "source": p.get("source"), "source_label": p.get("source_label"),
                     "terms": p.get("terms"),
                     "date": g.create_date.date().isoformat() if g.create_date else None,

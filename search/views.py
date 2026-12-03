@@ -2,6 +2,7 @@
 
 import logging
 import re
+from urllib.parse import unquote
 from datetime import datetime
 
 import simplejson as json
@@ -710,14 +711,18 @@ class _PublicRefs:
     relation, a hard-link edge, a search container) point at something they may not: an embargoed
     source, or a contributed dataset outside their circle? Built once per request.
 
-    Recognised: ``ns:id`` and ``place:ns:id``, a WHG entity URL of either, and, for an embargoed
-    source, a URL under its registry ``web_item`` template."""
+    Recognised: ``ns:id`` and ``place:ns:id`` (a namespace's long spellings too: ``pleiades:``
+    is ``pl``), a WHG entity, record or place URL, the two-part ``whg:<pk>`` and ``place:<pk>``
+    (decided by that record's own visibility), a source's URL, and, for an embargoed source, a
+    URL under its registry ``web_item`` template. ``prime`` reads many record ids at once."""
 
     def __init__(self, user):
         from api.models import GazetteerRegistryEntry
         self.namespaces = hidden_namespaces(user)
         self.datasets = hidden_datasets(user)
         self.url_prefixes = []
+        self.user = user
+        self._records = {}      # Place pk -> hidden from this caller
         # /api/places copies a matched Wikidata record's Wikipedia links onto other places.
         self.wikipedia = "wd" in self.namespaces
         if self.namespaces:
@@ -728,22 +733,71 @@ class _PublicRefs:
 
     def hides(self, ref) -> bool:
         ref = str(ref or "").strip()
+        path = unquote(ref)
+        entity = _ENTITY_PATH.search(path)
+        if entity:
+            return self.hides(entity.group(1))
+        pk = _record_pk(ref)
+        if pk is not None:
+            self.prime([ref])
+            if self._records.get(pk):
+                return True
         if "://" in ref:
-            entity = re.search(r"/entity/(place:[^/?#]+)", ref)
-            if entity:
-                return self.hides(entity.group(1))
             bare = _bare_url(ref)
             if self.wikipedia and "wikipedia.org/" in bare:
                 return True
-            return any(bare.startswith(p) for p in self.url_prefixes)
+            if any(bare.startswith(p) for p in self.url_prefixes):
+                return True
+            from places.concordance import normalise_identifier
+            return normalise_identifier(ref)[1] in self.namespaces
         if ref.startswith("place:"):
             ref = ref[len("place:"):]
         if ":" not in ref:
             return False
-        ns = ref.split(":", 1)[0].lower()
-        if ns in self.namespaces:
+        from places.concordance import _NS_ALIASES
+        raw, local = ref.split(":", 1)
+        ns = _NS_ALIASES.get(raw.strip().lower(), raw.strip().lower())
+        if ns in self.namespaces or raw.lower() in self.namespaces:
             return True
-        return bool(ns == "whg" and self.datasets and self.datasets.hides_contributed_id(ref))
+        if ns != "whg" or pk is not None or not self.datasets:
+            return False
+        return self.datasets.hides_contributed_id("whg:" + local.strip())
+
+    def prime(self, refs) -> None:
+        """Decide, in two queries, the records named by id in ``refs`` and not yet read."""
+        if not self.datasets:
+            return
+        pks = {_record_pk(str(r or "").strip()) for r in refs} - {None} - set(self._records)
+        if not pks:
+            return
+        from api.dataset_access import visible_places_q
+        found = set(Place.objects.filter(pk__in=pks).values_list("pk", flat=True))
+        seen = set(Place.objects.filter(pk__in=found).filter(visible_places_q(self.user))
+                   .values_list("pk", flat=True))
+        for pk in pks:
+            # An id that names no record reveals nothing; the contributed text is left as it is.
+            self._records[pk] = pk in found and pk not in seen
+
+
+_ENTITY_PATH = re.compile(r"/entity/(place:[^/?#]+)")
+_RECORD_REFS = (
+    re.compile(r"^(?:place:)?(?:whg|whgazetteer):\s*([0-9]{1,15})$", re.IGNORECASE),
+    re.compile(r"^place:([0-9]{1,15})$", re.IGNORECASE),
+    re.compile(r"^(?:(?:https?:)?//(?:[a-z0-9-]+\.)*whgazetteer\.org(?::[0-9]+)?)?"
+               r"/(?:places|atlas/place|api/place)/([0-9]{1,15})(?:[/?#.]|$)", re.IGNORECASE),
+)
+
+
+def _record_pk(ref: str):
+    """The ``Place`` pk an identifier or WHG URL names, or None."""
+    entity = _ENTITY_PATH.search(unquote(ref))
+    if entity:
+        ref = entity.group(1)
+    for pattern in _RECORD_REFS:
+        m = pattern.match(ref)
+        if m:
+            return int(m.group(1))
+    return None
 
 
 def _withhold_hidden_containers(options, user):
@@ -789,16 +843,33 @@ def _facets_may_count_hidden_datasets(data, options, refs) -> bool:
 
 def restrict_public_places(places, user):
     """``_restrict_public_place`` for several records, reading the rules once."""
+    places = list(places)
     refs, closed = _PublicRefs(user), _closed_namespaces()
+    lent = _lent_locations(places, refs)
     for place in places:
-        _restrict_public_place(place, user, refs=refs, closed=closed)
+        _restrict_public_place(place, user, refs=refs, closed=closed, lent=lent)
 
 
-def _restrict_public_place(place, user, refs=None, closed=None):
+_LOCATION_KEYS = ("repr_point", "geometries", "geometry", "hull", "bbox")
+
+
+def _lent_locations(records, refs) -> set:
+    """The contributed records among ``records`` whose location was adopted from a source the
+    caller may not see: the index holds that point as the record's own."""
+    from datasets.location_adoption import records_with_hidden_location
+    return records_with_hidden_location([r.get("place_id") for r in records if isinstance(r, dict)],
+                                        {str(n).lower() for n in refs.namespaces})
+
+
+def _restrict_public_place(place, user, refs=None, closed=None, lent=None):
     """place#371: the same rules for one ``/api/places`` record shown to a public caller: no
     link or relation pointing at something hidden, and no geometry lent by an embargoed source
     (or the outline of one lent by a source that may not be redistributed). Mutates ``place``."""
     refs = refs or _PublicRefs(user)
+    lent = _lent_locations([place], refs) if lent is None else lent
+    if place.get("place_id") in lent:
+        for key in _LOCATION_KEYS:
+            place.pop(key, None)
     for key, field in (("links", "identifier"), ("relations", "related_place_id")):
         if isinstance(place.get(key), list):
             place[key] = [x for x in place[key]
@@ -855,7 +926,11 @@ def _restrict_public_hits(data, user, options):
     if _facets_may_count_hidden_datasets(data, options, refs):
         data["facets"] = {}
     closed = _closed_namespaces()
+    lent = _lent_locations(hits, refs)
     for hit in hits:
+        if hit.get("place_id") in lent:
+            for key in _LOCATION_KEYS:
+                hit.pop(key, None)
         if isinstance(hit.get("links"), list):
             kept = [x for x in hit["links"]
                     if not (isinstance(x, dict) and refs.hides(x.get("identifier")))]
@@ -1082,7 +1157,7 @@ def _location_provenance_for(pid: str, user) -> list:
         row = get_visible_place_or_404(user, pk=pk)
     except Http404:
         return []
-    return location_labels(row)
+    return location_labels(row, viewer=user)
 
 
 def _not_redistributable_response(pid: str, ns: str, attribution: dict,
@@ -1339,6 +1414,10 @@ def atlas_geometry(request):
         decision = contributed_geometry_decision(pid, request.user)
         if not decision.allowed:
             return JsonResponse(decision.body, status=decision.status)
+        # place#371: a location adopted from a source this caller may not see is not served.
+        from datasets.location_adoption import hidden_sources, records_with_hidden_location
+        if records_with_hidden_location([pid], hidden_sources(request.user)):
+            return JsonResponse({"error": "not found", "id": pid}, status=404)
         attribution = decision.attribution
         grant = sign_geometry_grant(pid)
         if grant is None:

@@ -28,7 +28,7 @@ from main.models import Comment
 from collection.models import Collection
 from datasets.models import Dataset
 from places.models import Place, PlaceGeom
-from places.utils import attribListFromSet
+from places.utils import attribListFromSet, span_pairs
 from elastic.es_utils import findPortalPlaces, findPortalPIDs
 from api.dataset_access import get_visible_place_or_404, visible_places_q
 
@@ -112,6 +112,14 @@ class PlaceDetailView(DetailView):
         context['show_suggest_inset'] = beta
 
         return context
+
+
+def _purl(ds, place):
+    """The record's permanent URL under its dataset's ``uri_base``, or "" when it has none."""
+    base = ds.uri_base or ""
+    if not base:
+        return ""
+    return base + str(place.id) if 'whgaz' in base else base + str(place.src_id or "")
 
 
 class PlacePortalView(TemplateView):
@@ -246,7 +254,7 @@ class PlacePortalView(TemplateView):
                 annotations += traces
                 collections = list(set(collections + attest_collections))
                 geoms = [geom.jsonb for geom in place.geoms.all()]
-                context['allts'] += list(t for t, _ in groupby(place.timespans)) if place.timespans else []
+                context['allts'] += list(t for t, _ in groupby(span_pairs(place.timespans)))
 
                 record = self._build_record(place, ds, names, types, geoms, attest_collections)
                 allvariants.extend([name.get('label', '') for name in names if name.get('label', '') != place.title])
@@ -285,18 +293,20 @@ class PlacePortalView(TemplateView):
             },
             "place_id": place.id,
             "src_id": place.src_id,
-            "purl": ds.uri_base + str(place.id) if 'whgaz' in ds.uri_base else ds.uri_base + place.src_id,
+            "purl": _purl(ds, place),
             "title": place.title,
             "ccodes": place.ccodes,
             "names": names,
             "types": types,
             "geom": geoms,
             "related": [rel.jsonb for rel in place.related.all()],
-            "links": [link.jsonb for link in place.links.distinct('jsonb') if not link.jsonb['identifier'].startswith('whg')],
+            "links": [link.jsonb for link in place.links.distinct('jsonb')
+                      if isinstance(link.jsonb, dict)
+                      and not str(link.jsonb.get('identifier') or '').startswith('whg')],
             "descriptions": [descr.jsonb for descr in place.descriptions.all()],
             "depictions": [depict.jsonb for depict in place.depictions.all()],
             "minmax": place.minmax,
-            "timespans": list(t for t, _ in groupby(place.timespans)) if place.timespans else [],
+            "timespans": list(t for t, _ in groupby(span_pairs(place.timespans))),
             "collections": [{
                 "class": col.collection_class, "id": col.id,
                 "url": reverse('collection:place-collection-browse', args=[col.id]),

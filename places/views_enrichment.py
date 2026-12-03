@@ -162,9 +162,11 @@ def _public_members(members: list) -> list:
 
 def _member_view(m: dict) -> dict:
     from api.edop_client import valid_point
+    from places.record_group import outside_view
     return {"key": m["key"], "title": m.get("title"), "source": m.get("source"),
             "is_record": bool(m.get("is_record")), "located": valid_point(m.get("repr_point")),
-            "sent_to_edops": m.get("offsite") is True}
+            "sent_to_edops": m.get("offsite") is True and ("offsite_location" not in m
+                                                            or valid_point(outside_view(m).get("repr_point")))}
 
 
 def _environment_payload(plan: dict, results: list, members: list) -> dict:
@@ -178,8 +180,10 @@ def _environment_payload(plan: dict, results: list, members: list) -> dict:
     plan_view = {k: v for k, v in plan.items() if k not in ("requests",)}
     sigs = []
     # The default group is the members that were SENT: withheld ones are not in it.
+    from places.record_group import outside_view
     groups = plan.get("groups") or [[m["key"] for m in members
-                                     if edop.valid_point(m.get("repr_point")) and m.get("offsite") is not False]]
+                                     if edop.valid_point(outside_view(m).get("repr_point"))
+                                     and m.get("offsite") is not False]]
     by_unit = {}
     for res, keys in zip(results, groups):
         pub = edop.public_result(res, members=list(keys))
