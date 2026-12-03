@@ -348,10 +348,9 @@ class PublicReferenceTests(PublicBase):
         self.assertEqual(sorted(e["b"] for e in data["edges"]),
                          sorted(everything + [f"{OPEN}:3"]))
 
-    def test_facets_that_may_count_a_hidden_dataset(self):
-        # unscoped, or scoped to all contributed data: the registry lists a hidden dataset
+    def test_facets_survive_because_hidden_datasets_are_left_out_of_the_search(self):
         for scope in ({}, {"namespaces": [OPEN, "whg"]}):
-            self.assertEqual(self.ask(lambda: self.search(**scope)).json()["facets"], {})
+            self.assertTrue(self.ask(lambda: self.search(**scope)).json()["facets"], scope)
         # a scope that cannot reach contributed data keeps its facets
         self.assertTrue(self.ask(lambda: self.search(namespaces=[OPEN])).json()["facets"])
         self.client.force_login(self.beta)
@@ -438,6 +437,49 @@ class InFlightCapTests(PublicBase):
         self.search()
         self.assertIn(OPEN, self.gateway.bodies[-1]["namespaces"])
         self.assertNotIn("gb", self.gateway.bodies[-1]["namespaces"])
+
+
+@override_settings(ATLAS_PUBLIC=True)
+class PublicDatasetScopeTests(PublicBase):
+    """A listed dataset the caller may not see is left out of the search itself, so facets
+    (which cannot be corrected afterwards) survive."""
+
+    def make(self, label, public):
+        from datasets.models import Dataset
+        with patch("datasets.signals.doi"):
+            ds = Dataset.objects.create(
+                owner=self.beta, label=label, title=label, description="D", creator="C",
+                webpage="https://example.org/d", public=public, ds_status="indexed")
+        GazetteerRegistryEntry.objects.update_or_create(
+            id=f"whg:{ds.pk}", defaults={"name": label, "namespace": "whg",
+                                         "entry_class": "dataset", "status": "published"})
+        return f"whg:{ds.pk}"
+
+    def test_whg_becomes_the_visible_datasets_and_facets_stay(self):
+        shown, secret = self.make("sc_public", True), self.make("sc_private", False)
+        facets = {"aat_types": [{"aat_id": 1, "count": 4}]}
+        bodies = []
+
+        def gateway(url, json=None, **kwargs):
+            bodies.append(json)
+            return _Resp(200, {"hits": [_hit(OPEN)], "total": 1, "edges": [], "facets": facets})
+        with patch(POST, side_effect=gateway):
+            for options in ({}, {"namespaces": ["whg"]}, {"namespaces": [OPEN, "whg"]}):
+                data = self.search(**options).json()
+                self.assertEqual(data["facets"], facets, options)
+                sent = bodies[-1]["namespaces"]
+                self.assertIn(shown, sent)
+                self.assertNotIn(secret, sent)
+                self.assertNotIn("whg", sent)
+            self.assertNotIn(EMB, bodies[-2]["namespaces"])
+            self.client.force_login(self.beta)
+            self.search(namespaces=["whg"])
+            self.assertEqual(bodies[-1]["namespaces"], ["whg"])
+
+    def test_whg_is_left_alone_when_every_listed_dataset_is_visible(self):
+        self.make("sc_all", True)
+        self.search(namespaces=["whg"])
+        self.assertEqual(self.gateway.bodies[-1]["namespaces"], ["whg"])
 
 
 @override_settings(ATLAS_PUBLIC=True)

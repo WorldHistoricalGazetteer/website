@@ -635,31 +635,56 @@ def _clamp_public_paging(options):
 
 
 def _withhold_embargoed_scope(options, user):
-    """place#371: drop embargoed namespaces from a requested scope before the gateway is
-    asked. As with a hidden dataset, dropping the last entry must not turn a scoped request
-    into an unscoped one. Hits from an unscoped search are removed afterwards."""
+    """place#371: narrow a public search to what its caller may see BEFORE the gateway is
+    asked, so that its total and facet counts (aggregated over every candidate, and not
+    correctable here) are right too. Embargoed namespaces are dropped; "whg" (all
+    contributed data) becomes the datasets the caller may see, whenever the registry lists
+    one they may not. Dropping the last entry must not turn a scoped request into an
+    unscoped one. Mutates ``options``; returns a response only when nothing is left."""
     requested = options.get("namespaces")
     if isinstance(requested, str):
         requested = [n.strip() for n in requested.split(",") if n.strip()]
+    scoped = isinstance(requested, list) and bool(requested)
     hidden = hidden_namespaces(user)
-    if not isinstance(requested, list) or not requested:
-        # Only while something is embargoed: name every other source, so the gateway's
-        # total and facet counts leave the embargoed ones out too.
-        if hidden:
-            from api.models import GazetteerRegistryEntry
-            known = set(GazetteerRegistryEntry.objects.exclude(namespace="")
-                        .values_list("namespace", flat=True))
-            # "gb" is left out because the gateway leaves it out of an unscoped search itself
-            # (place#294); naming it would put it in.
-            options["namespaces"] = sorted((known | {"whg"}) - hidden - {"gb"})
+    datasets = _visible_dataset_scope(user)     # None: no dataset needs leaving out
+    if not scoped:
+        if not hidden and datasets is None:
+            return None
+        from api.models import GazetteerRegistryEntry
+        known = set(GazetteerRegistryEntry.objects.exclude(namespace="")
+                    .values_list("namespace", flat=True))
+        # "gb" is left out because the gateway leaves it out of an unscoped search itself
+        # (place#294); naming it would put it in.
+        entries = sorted((known | {"whg"}) - hidden - {"gb"})
+    else:
+        entries = [n for n in requested if str(n).strip().split(":", 1)[0].lower() not in hidden]
+    if datasets is not None and any(str(n).strip().lower() == "whg" for n in entries):
+        entries = [n for n in entries if str(n).strip().lower() != "whg"]
+        entries += [d for d in datasets if d not in entries]
+    if scoped and entries == requested:
         return None
-    kept = [n for n in requested if str(n).strip().split(":", 1)[0].lower() not in hidden]
-    if len(kept) == len(requested):
+    if entries:
+        options["namespaces"] = entries
         return None
-    if kept:
-        options["namespaces"] = kept
+    return _empty_scope_response([str(n).strip() for n in requested or []])
+
+
+def _visible_dataset_scope(user):
+    """``["whg:<pk>", …]``: the registry's contributed datasets this caller may see, or
+    None when they may see all of them (so "whg" can be searched as it is). A dataset in
+    the index with no registry row is not in the list."""
+    from api.models import GazetteerRegistryEntry
+    listed = set(GazetteerRegistryEntry.objects.filter(id__startswith="whg:")
+                 .values_list("id", flat=True))
+    if not listed:
         return None
-    return _empty_scope_response([str(n).strip() for n in requested])
+    hidden = hidden_datasets(user)
+    visible = [i for i in GazetteerRegistryEntry.objects.visible_to(user)
+               .filter(id__startswith="whg:").values_list("id", flat=True)
+               if not hidden.hides_contributed_id(i + ":x")]
+    if len(visible) == len(listed):
+        return None
+    return sorted(visible)
 
 
 def _namespace_of(hit) -> str:
