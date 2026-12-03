@@ -93,7 +93,10 @@ class GazetteerRegistryEntryAdmin(admin.ModelAdmin):
                 "it does NOT restrict direct access to the CRC ES gateway "
                 "(/api/search, /api/reconcile), which has no per-namespace "
                 "access control; use the indexing repo's disposable staging "
-                "ES where a harder guarantee is required."
+                "ES where a harder guarantee is required. "
+                "Contributed datasets (whg:N): releasing an embargo, by hand or "
+                "automatically, does NOT start ingestion. Afterwards run "
+                "\"manage.py ingest_dataset N\"."
             ),
             'fields': ('status', 'embargo_release_at'),
         }),
