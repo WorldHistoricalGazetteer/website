@@ -31,8 +31,8 @@ What it proves, and how each check can fail:
   the decoded name, compared to a literal here, not read back from the page;
 * a search that cannot run says so: with ``/atlas/search/`` answering 503 a
   beta visitor sees the "temporarily unavailable" notice in the results panel,
-  and an anonymous visitor's legacy ``/search/index/`` request carries the
-  toponym and, answered 500, shows "Search failed";
+  and an anonymous visitor is told search is not open to them while
+  ``ATLAS_PUBLIC`` is off, and gets the same gateway search when it is on;
 * the harness can fail: the search-count wait against a page with no Atlas
   reports never.
 
@@ -206,23 +206,30 @@ class AtlasToponymDeepLinkTests(LiveServerTestCase):
         self.assertTrue(page.evaluate("document.getElementById('atlas_search_results').offsetParent !== null"),
                         "the notice is not visible")
 
-    def test_anonymous_visitor_legacy_search_carries_the_toponym(self):
+    @override_settings(ATLAS_PUBLIC=False)
+    def test_anonymous_visitor_is_told_search_is_not_open_to_them(self):
+        # place#371: no /search/index/ fallback; with the public switch off the
+        # visitor gets the beta notice, and nothing reaches either search.
         page, console = self._page(signed_in=False)
-        asked = []
-
-        def legacy(route, request):
-            asked.append(json.loads(request.post_data or "{}"))
-            route.fulfill(status=500, content_type="application/json", body="{}")
-
-        page.route("**/search/index/", legacy)
+        legacy = []
+        page.on("request", lambda r: legacy.append(r.url) if "/search/index/" in r.url
+                or "/atlas/search/" in r.url else None)
         self._open(page, "/atlas/Greece", console)
-        text = _poll(page, "(document.getElementById('atlas_search_results') || {}).innerText.includes('Search failed')"
-                           " && document.getElementById('atlas_search_results').innerText", 20)
+        text = _poll(page, "(document.getElementById('atlas_search_results') || {}).innerText", 20)
         page.screenshot(path=os.path.join(SHOT_DIR, "deeplink-anonymous.png"))
-        self.assertEqual([a.get("qstr") for a in asked], ["Greece"], f"console tail: {console[-8:]}")
-        self.assertIn("Search failed", text or "")
+        self.assertIn("beta", (text or "").lower(), f"console tail: {console[-8:]}")
         self.assertEqual(page.evaluate("document.getElementById('atlas_search_input').value"), "Greece")
+        self.assertEqual(legacy, [])
         self.assertEqual(self.gateway.bodies, [], "an anonymous visitor must not reach the gateway")
+
+    @override_settings(ATLAS_PUBLIC=True)
+    def test_anonymous_visitor_searches_when_the_atlas_is_public(self):
+        page, console = self._page(signed_in=False)
+        self.gateway.bodies.clear()
+        self._open(page, "/atlas/Greece", console)
+        n = self._wait_for_searches(1, 20)
+        self.assertEqual(n, 1, f"console tail: {console[-8:]}")
+        self.assertEqual(self.gateway.bodies[0].get("query"), "Greece")
 
     def test_the_harness_can_fail(self):
         page, console = self._page()

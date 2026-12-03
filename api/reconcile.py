@@ -53,6 +53,7 @@ from .schemas import reconcile_schema, propose_properties_schema, suggest_entity
     authority_datasets_schema
 from .serializers_api import PeriodPreviewSerializer
 
+from search.atlas_access import atlas_public, public_slot, public_throttle
 from api.throttling import consume_query_budget, throttle_message
 
 logger = logging.getLogger('reconciliation')
@@ -705,6 +706,22 @@ class PeriodSuggestView(APIView):
     permission_classes = []  # public reference data
 
     def get(self, request, *args, **kwargs):
+        # place#371: the Atlas's period picker. With ATLAS_PUBLIC on, a signed-out visitor
+        # is answered too, under the Atlas's public rate limit; signed-in callers (Map your
+        # Data, API tokens) are unaffected.
+        public = atlas_public() and not request.user.is_authenticated
+        if public:
+            refused = public_throttle(request, "periods")
+            if refused is not None:
+                return refused
+            if 'po' in hidden_namespaces(request.user, request):
+                return JsonResponse({'result': []})
+            with public_slot() as busy:
+                return busy if busy is not None else self._suggest(request, public)
+        return self._suggest(request, public)
+
+    def _suggest(self, request, public):
+
         raw_cc = request.GET.get('ccodes', '') or ''
         ccodes = [c for c in (parse_delimited_param(raw_cc, upper=True) or []) if len(c) == 2]
 
@@ -758,7 +775,7 @@ class PeriodSuggestView(APIView):
             nq['bounds'] = bounds
 
         try:
-            hits = crc_reconcile_search(nq, user=request.user)
+            hits = crc_reconcile_search(nq, user=request.user, allow_anonymous=public)
         except Exception as e:
             logger.warning('PeriodSuggest gateway error: %s', e)
             hits = []
@@ -818,7 +835,7 @@ class PeriodSuggestView(APIView):
         if shortlist:
             try:
                 ext = crc_extend([r['id'] for r in shortlist], [{'id': 'whg:temporal_objects'}],
-                                 user=request.user) or {}
+                                 user=request.user, allow_anonymous=public) or {}
             except Exception as e:
                 logger.warning('PeriodSuggest temporal extend error: %s', e)
                 ext = {}

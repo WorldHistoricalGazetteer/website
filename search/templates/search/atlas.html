@@ -11,6 +11,7 @@
 {% endblock %}
 
 {% block extra_head %}
+<meta name="atlas-access" content="{% if atlas_access %}1{% else %}0{% endif %}">
 <link href="{% static 'webpack/atlas.bundle.css' %}?v={{ asset_version }}" rel="stylesheet"/>
 {% endblock %}
 
@@ -203,9 +204,8 @@
                 </button>
                 </div>
             </div>
-            {# place#366: fill the window from a PeriodO period. Beta only: the search #}
-            {# goes through the gateway, which answers anonymous callers with nothing. #}
-            {% if request.user.is_authenticated and request.user.can_access_beta %}
+            {# place#366: fill the window from a PeriodO period, for whoever may use the Atlas. #}
+            {% if atlas_access %}
             <div id="temporal_period_row" class="temporal-period-row">
                 {# One value at a time, so it reads as a select box holding it, not as #}
                 {# a list of removable chips.                                         #}

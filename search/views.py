@@ -13,6 +13,8 @@ from django.views.generic.base import TemplateView
 
 from api.reconcile import DOCS_URL
 from api.dataset_access import es_apply_visibility, hidden_datasets, visible_dataset_pks, visible_places_q
+from search.atlas_access import (PUBLIC_MAX_OFFSET, PUBLIC_MAX_SIZE, atlas_endpoint, atlas_open_to,
+                                 atlas_public, cached_health, hidden_namespaces, is_beta)
 from elastic.health import index_available
 from areas.models import Area
 from collection.models import Collection
@@ -256,6 +258,7 @@ class AtlasPageView(TemplateView):
     def get_context_data(self, *args, **kwargs):
         context = super().get_context_data(*args, **kwargs)
         context['toponym'] = kwargs.get('toponym', None)
+        context['atlas_access'] = atlas_open_to(self.request.user)
         context['media_url'] = settings.MEDIA_URL
         context['es_whg'] = settings.ES_WHG
         context['dropdown_data'] = get_regions_countries()
@@ -515,10 +518,13 @@ def atlas_status(request):
     the user can't use the gateway. Deliberately cheap (short-timeout probe) so
     it can be polled on page load without blocking. Not beta-gated beyond
     requiring auth: a signed-in user gets an honest status either way."""
-    if not request.user.is_authenticated:
+    if not (request.user.is_authenticated or atlas_public()):
         return JsonResponse({"gateway": False})
     from api.crc_client import crc_health
-    return JsonResponse({"gateway": bool(crc_health(user=request.user))})
+    if not is_beta(request.user) and atlas_public():
+        return JsonResponse({"gateway": cached_health(
+            lambda: crc_health(user=request.user, allow_anonymous=True))})
+    return JsonResponse({"gateway": bool(crc_health(user=request.user, allow_anonymous=atlas_public()))})
 
 
 def _gateway_failure_response(failure: str, **extra) -> JsonResponse:
@@ -544,6 +550,7 @@ def _gateway_failure_response(failure: str, **extra) -> JsonResponse:
     return resp
 
 
+@atlas_endpoint("search")
 def atlas_search(request):
     """Atlas search — proxy to the CRC gateway ``POST /api/search`` with the
     clustering fuel, returning the full response for the browser clusterer
@@ -553,8 +560,6 @@ def atlas_search(request):
     admits the DO app server) instead of the legacy Django ``/search/index/``
     ES path. BETA-gated while the client-side clustering UI is built.
     """
-    if not (request.user.is_authenticated and request.user.can_access_beta):
-        return JsonResponse({"error": "beta access required"}, status=403)
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
     try:
@@ -563,6 +568,13 @@ def atlas_search(request):
         options = {}
     if not isinstance(options, dict):
         options = {}
+
+    if not is_beta(request.user):
+        _clamp_public_paging(options)
+        emptied = (_withhold_embargoed_scope(options, request.user)
+                   or _withhold_hidden_containers(options, request.user))
+        if emptied is not None:
+            return emptied
 
     withheld_scope = _withhold_hidden_dataset_scope(options, request.user)
     if withheld_scope is not None:
@@ -598,13 +610,253 @@ def _withhold_hidden_dataset_scope(options, user):
     if kept:
         options["namespaces"] = kept
         return None
-    searched = [str(n).strip() for n in requested]
+    return _empty_scope_response([str(n).strip() for n in requested])
+
+
+def _empty_scope_response(searched):
+    """What a scope with nothing in it gets, without asking the gateway."""
     return JsonResponse({
         "hits": [], "total": 0, "edges": [], "facets": {},
         "clustering_params": None, "toponym_stoplist": [],
         "namespaces": [], "namespaces_searched": searched, "datasets_searched": searched,
         "request": None, "gateway": True,
     })
+
+
+def _clamp_public_paging(options):
+    """Bound what one public request may ask for (place#371). Mutates ``options``."""
+    for key, low, high in (("size", 1, PUBLIC_MAX_SIZE), ("offset", 0, PUBLIC_MAX_OFFSET)):
+        if key not in options:
+            continue
+        try:
+            options[key] = max(low, min(high, int(options[key] or 0)))
+        except (TypeError, ValueError, OverflowError):
+            del options[key]
+
+
+def _withhold_embargoed_scope(options, user):
+    """place#371: narrow a public search to what its caller may see BEFORE the gateway is
+    asked, so that its total and facet counts (aggregated over every candidate, and not
+    correctable here) are right too. Embargoed namespaces are dropped; "whg" (all
+    contributed data) becomes the datasets the caller may see, whenever the registry lists
+    one they may not. Dropping the last entry must not turn a scoped request into an
+    unscoped one. Mutates ``options``; returns a response only when nothing is left."""
+    requested = options.get("namespaces")
+    if isinstance(requested, str):
+        requested = [n.strip() for n in requested.split(",") if n.strip()]
+    scoped = isinstance(requested, list) and bool(requested)
+    hidden = hidden_namespaces(user)
+    datasets = _visible_dataset_scope(user)     # None: no dataset needs leaving out
+    if not scoped:
+        if not hidden and datasets is None:
+            return None
+        from api.models import GazetteerRegistryEntry
+        known = set(GazetteerRegistryEntry.objects.exclude(namespace="")
+                    .values_list("namespace", flat=True))
+        # "gb" is left out because the gateway leaves it out of an unscoped search itself
+        # (place#294); naming it would put it in.
+        entries = sorted((known | {"whg"}) - hidden - {"gb"})
+    else:
+        entries = [n for n in requested if str(n).strip().split(":", 1)[0].lower() not in hidden]
+    if datasets is not None and any(str(n).strip().lower() == "whg" for n in entries):
+        entries = [n for n in entries if str(n).strip().lower() != "whg"]
+        entries += [d for d in datasets if d not in entries]
+    if scoped and entries == requested:
+        return None
+    if entries:
+        options["namespaces"] = entries
+        return None
+    return _empty_scope_response([str(n).strip() for n in requested or []])
+
+
+def _visible_dataset_scope(user):
+    """``["whg:<pk>", …]``: the registry's contributed datasets this caller may see, or
+    None when they may see all of them (so "whg" can be searched as it is). A dataset in
+    the index with no registry row is not in the list."""
+    from api.models import GazetteerRegistryEntry
+    listed = set(GazetteerRegistryEntry.objects.filter(id__startswith="whg:")
+                 .values_list("id", flat=True))
+    if not listed:
+        return None
+    hidden = hidden_datasets(user)
+    visible = [i for i in GazetteerRegistryEntry.objects.visible_to(user)
+               .filter(id__startswith="whg:").values_list("id", flat=True)
+               if not hidden.hides_contributed_id(i + ":x")]
+    if len(visible) == len(listed):
+        return None
+    return sorted(visible)
+
+
+def _namespace_of(hit) -> str:
+    return str(hit.get("namespace") or str(hit.get("place_id") or "").split(":", 1)[0]).lower()
+
+
+def _closed_namespaces() -> set:
+    """Authority namespaces whose registry row says they may not be redistributed."""
+    from api.models import GazetteerRegistryEntry
+    return set(GazetteerRegistryEntry.objects
+               .filter(entry_class="authority", redistributable=False)
+               .values_list("namespace", flat=True))
+
+
+def _bare_url(url: str) -> str:
+    return re.sub(r"^https?://(www\.)?", "", url.strip(), flags=re.IGNORECASE).lower()
+
+
+class _PublicRefs:
+    """place#371: does an identifier carried INSIDE a record a public caller may see (a link, a
+    relation, a hard-link edge, a search container) point at something they may not: an embargoed
+    source, or a contributed dataset outside their circle? Built once per request.
+
+    Recognised: ``ns:id`` and ``place:ns:id``, a WHG entity URL of either, and, for an embargoed
+    source, a URL under its registry ``web_item`` template."""
+
+    def __init__(self, user):
+        from api.models import GazetteerRegistryEntry
+        self.namespaces = hidden_namespaces(user)
+        self.datasets = hidden_datasets(user)
+        self.url_prefixes = []
+        # /api/places copies a matched Wikidata record's Wikipedia links onto other places.
+        self.wikipedia = "wd" in self.namespaces
+        if self.namespaces:
+            templates = (GazetteerRegistryEntry.objects.filter(namespace__in=self.namespaces)
+                         .values_list("web_item", flat=True))
+            prefixes = (_bare_url(re.split(r"[<{]", t)[0]) for t in templates if t)
+            self.url_prefixes = [p for p in prefixes if p]
+
+    def hides(self, ref) -> bool:
+        ref = str(ref or "").strip()
+        if "://" in ref:
+            entity = re.search(r"/entity/(place:[^/?#]+)", ref)
+            if entity:
+                return self.hides(entity.group(1))
+            bare = _bare_url(ref)
+            if self.wikipedia and "wikipedia.org/" in bare:
+                return True
+            return any(bare.startswith(p) for p in self.url_prefixes)
+        if ref.startswith("place:"):
+            ref = ref[len("place:"):]
+        if ":" not in ref:
+            return False
+        ns = ref.split(":", 1)[0].lower()
+        if ns in self.namespaces:
+            return True
+        return bool(ns == "whg" and self.datasets and self.datasets.hides_contributed_id(ref))
+
+
+def _withhold_hidden_containers(options, user):
+    """place#371: ``contained_in`` names places whose geometry the gateway uses as the search
+    region, so naming a hidden record would answer with what lies inside it. Drop those before
+    the gateway is asked; dropping the last must not widen the search to everywhere."""
+    requested = options.get("contained_in")
+    if isinstance(requested, str):
+        requested = [c.strip() for c in requested.split(",") if c.strip()]
+    if not isinstance(requested, list) or not requested:
+        return None
+    refs = _PublicRefs(user)
+    kept = [c for c in requested if not refs.hides(c)]
+    if len(kept) == len(requested):
+        return None
+    if kept:
+        options["contained_in"] = kept
+        return None
+    return _empty_scope_response([])
+
+
+def _facets_may_count_hidden_datasets(data, options, refs) -> bool:
+    """The gateway's facets are aggregated over every candidate, not the page returned, and
+    cannot be corrected here. They may describe a hidden contributed dataset (its source types
+    included) when the search can reach contributed data and either a hit was just withheld or
+    the registry lists a hidden dataset as indexed."""
+    requested = options.get("namespaces")
+    if isinstance(requested, str):
+        requested = [n.strip() for n in requested.split(",") if n.strip()]
+    if isinstance(requested, list) and requested:
+        names = {str(n).strip().lower() for n in requested}
+        if "whg" not in names:  # a "whg:<id>" entry left here is a dataset the caller may see
+            return False
+    if data.get("withheld"):
+        return True
+    if not refs.datasets:
+        return False
+    from api.models import GazetteerRegistryEntry
+    indexed = GazetteerRegistryEntry.objects.filter(
+        id__in=[f"whg:{pk}" for pk in refs.datasets.pks])
+    return indexed.exists()
+
+
+def _restrict_public_place(place, user):
+    """place#371: the same rules for one ``/api/places`` record shown to a public caller: no
+    link or relation pointing at something hidden, and no geometry lent by an embargoed source
+    (or the outline of one lent by a source that may not be redistributed). Mutates ``place``."""
+    refs = _PublicRefs(user)
+    for key, field in (("links", "identifier"), ("relations", "related_place_id")):
+        if isinstance(place.get(key), list):
+            place[key] = [x for x in place[key]
+                          if not (isinstance(x, dict) and refs.hides(x.get(field)))]
+    geometries = place.get("geometries")
+    if not isinstance(geometries, list):
+        return place
+    closed = _closed_namespaces()
+    kept, dropped = [], False
+    for g in geometries:
+        source = str((g or {}).get("source") or "").split(":", 1)[0].lower()
+        if source and source in refs.namespaces:
+            dropped = True
+            continue
+        if source in closed:
+            g = {k: v for k, v in g.items() if k not in ("geom", "geometry", "hull")}
+        kept.append(g)
+    place["geometries"] = kept
+    if dropped:  # the record's own point may have been the one just removed
+        place["repr_point"] = next((g["repr_point"] for g in kept if g.get("repr_point")), None)
+    return place
+
+
+def _restrict_public_hits(data, user, options):
+    """place#371: what a public caller's search results may not carry. Embargoed sources'
+    hits go (with their edges and the facet counts, which would include them); links and
+    edges pointing at an embargoed source or a hidden dataset go (``_PublicRefs``); hits from a
+    source that may not be redistributed keep their name and representative point but lose
+    their outline, which ``/atlas/geometry/`` refuses for the same reason. Mutates ``data``."""
+    hits = data.get("hits")
+    if not isinstance(hits, list):
+        return data
+    refs = _PublicRefs(user)
+    hidden = refs.namespaces
+    if hidden:
+        dropped = {str(h.get("place_id")) for h in hits if _namespace_of(h) in hidden}
+        if dropped:
+            hits = data["hits"] = [h for h in hits if str(h.get("place_id")) not in dropped]
+            if isinstance(data.get("total"), int):
+                data["total"] = max(0, data["total"] - len(dropped))
+            data["edges"] = [e for e in data.get("edges") or []
+                             if not (isinstance(e, dict)
+                                     and (str(e.get("a")) in dropped or str(e.get("b")) in dropped))]
+            data["facets"] = {}
+        for key in ("namespaces", "namespaces_searched"):
+            if isinstance(data.get(key), list):
+                data[key] = [n for n in data[key] if str(n).lower() not in hidden]
+    if isinstance(data.get("edges"), list):
+        # `source` is the namespace that asserted an authority edge.
+        data["edges"] = [e for e in data["edges"]
+                         if not (isinstance(e, dict)
+                                 and (refs.hides(e.get("a")) or refs.hides(e.get("b"))
+                                      or str(e.get("source") or "").lower() in hidden))]
+    if _facets_may_count_hidden_datasets(data, options, refs):
+        data["facets"] = {}
+    closed = _closed_namespaces()
+    for hit in hits:
+        if isinstance(hit.get("links"), list):
+            kept = [x for x in hit["links"]
+                    if not (isinstance(x, dict) and refs.hides(x.get("identifier")))]
+            if isinstance(hit.get("links_total"), int):
+                hit["links_total"] -= len(hit["links"]) - len(kept)
+            hit["links"] = kept
+        if _namespace_of(hit) in closed:
+            for key in ("geometries", "geometry", "hull"):
+                hit.pop(key, None)
+    return data
 
 
 def _gateway_search_response(options, user, extra=None, hit_record_urls=False):
@@ -619,7 +871,7 @@ def _gateway_search_response(options, user, extra=None, hit_record_urls=False):
     """
     from api.crc_client import crc_search_status
     meta: dict = {}
-    data, failure = crc_search_status(options, user=user, meta=meta)
+    data, failure = crc_search_status(options, user=user, meta=meta, allow_anonymous=atlas_public())
     extra = extra or {}
     if data is None:
         empty = {
@@ -644,6 +896,8 @@ def _gateway_search_response(options, user, extra=None, hit_record_urls=False):
         # modify your search".
         return _gateway_failure_response(failure or "error", **empty)
     _withhold_contributed_hits(data, user)
+    if not is_beta(user):
+        _restrict_public_hits(data, user, options)
     if hit_record_urls:
         _add_hit_record_urls(data, user)
     data["request"] = meta.get("request")
@@ -718,20 +972,19 @@ def _add_hit_record_urls(data, user):
     return data
 
 
+@atlas_endpoint("place")
 def atlas_place(request):
     """Dynamic Atlas portal — resolve one place on demand from the CRC gateway
     (`/api/places`) and enrich it with the source's registry attribution.
 
     Per-place, not per-cluster: Atlas clusters are dynamic/client-side with no
     persistent cluster_id, so the portal resolves a place by id and the browser
-    supplies the live cluster context. BETA-gated.
+    supplies the live cluster context. Open to the public with ``ATLAS_PUBLIC``.
     """
-    if not (request.user.is_authenticated and request.user.can_access_beta):
-        return JsonResponse({"error": "beta access required"}, status=403)
     pid = (request.GET.get("id") or request.GET.get("pid") or "").strip()
-    # The entity form ("place:whg:5:1") is reduced BEFORE the checks below: the gateway
-    # accepts it, so left on, the dataset-visibility check would be asked about a
-    # namespace called "place" and skipped.
+    # The entity form ("place:whg:5:1") is reduced BEFORE the checks below, as in
+    # `atlas_geometry`: the gateway strips the prefix itself, so left on, both the embargo
+    # and the dataset-visibility checks would be asked about a namespace called "place".
     if pid.startswith("place:"):
         pid = pid[len("place:"):]
     if not pid:
@@ -746,6 +999,10 @@ def atlas_place(request):
     # dataset's own attribution, licence recorded or not, as every other
     # surface serves contributed records; the licence gate is the geometry
     # endpoint's (`atlas_geometry`), which hands out an adaptation.
+    # An embargoed source's place answers a public caller as an unknown one does.
+    if not is_beta(request.user) and pid.split(":", 1)[0].lower() in hidden_namespaces(request.user):
+        return JsonResponse({"error": "not found", "id": pid}, status=404)
+
     contributed = None
     if pid.split(":", 1)[0].lower() in CONTRIBUTED_NAMESPACES:
         from api.dataset_access import dataset_visibility
@@ -755,7 +1012,7 @@ def atlas_place(request):
 
     from api.crc_client import crc_places
     meta: dict = {}
-    data = crc_places([pid], user=request.user, meta=meta)
+    data = crc_places([pid], user=request.user, meta=meta, allow_anonymous=atlas_public())
     places = (data or {}).get("places") or []
     if not places:
         # 503/504 first: only a gateway that ANSWERED can support a 404. A
@@ -767,15 +1024,21 @@ def atlas_place(request):
             return _gateway_failure_response(meta.get("error") or "disabled", id=pid)
         return JsonResponse({"error": "not found", "id": pid}, status=404)
     place = places[0]
+    if not is_beta(request.user):
+        _restrict_public_place(place, request.user)
 
     if contributed is not None:
         place["attribution"] = contributed.attribution
         # The beta Record page for this contributed record (place#325 Stage 2),
         # so the modal can open it; absent when the row cannot be found.
-        url = _record_urls_for_hits([{"place_id": pid}]).get(pid)
+        url = _record_urls_for_hits([{"place_id": pid}]).get(pid) if is_beta(request.user) else None
         if url and url.startswith("/atlas/"):
             place["record_url"] = url
         added = _location_provenance_for(pid, request.user)
+        if added and not is_beta(request.user):
+            hidden = hidden_namespaces(request.user)
+            added = [a for a in added
+                     if str(a.get("source") or "").split(":", 1)[0].lower() not in hidden]
         if added:
             place["location_provenance"] = added
         return JsonResponse(place)
@@ -987,6 +1250,7 @@ def _record_urls_for_hits(hits) -> dict:
     return out
 
 
+@atlas_endpoint("geometry")
 def atlas_geometry(request):
     """One place's authoritative geometry for the Atlas area selection, proxied
     from the CRC gateway ``GET /api/geometry/<place_id>`` (geom store).
@@ -996,7 +1260,7 @@ def atlas_geometry(request):
     larger than the viewport was silently truncated, and the outline was the
     zoom's own simplification. The client now asks here first and keeps the
     tile union as its fallback, so this view may ship before or after the
-    gateway gains the route. BETA-gated like the other Atlas endpoints.
+    gateway gains the route. Gated like the other Atlas endpoints.
 
     Answers: 200 with ``geometry`` (GeoJSON), ``bounds``, ``simplified``,
     ``tolerance``, ``vertex_count``; 404 ``error: "not found"`` or
@@ -1012,8 +1276,6 @@ def atlas_geometry(request):
     redistribution, and otherwise fetched under a signed grant the gateway
     requires for any ``whg:`` id.
     """
-    if not (request.user.is_authenticated and request.user.can_access_beta):
-        return JsonResponse({"error": "beta access required"}, status=403)
     pid = (request.GET.get("id") or request.GET.get("pid") or "").strip()
     # The Reconciliation API's entity form ("place:kain_par:7") must be
     # reduced BEFORE the licence check, or the registry is asked about a
@@ -1025,6 +1287,8 @@ def atlas_geometry(request):
     if not pid or ":" not in pid:
         return JsonResponse({"error": "missing or unnamespaced id"}, status=400)
     ns = pid.split(":", 1)[0]
+    if not is_beta(request.user) and ns.lower() in hidden_namespaces(request.user):
+        return JsonResponse({"error": "not found", "id": pid}, status=404)
 
     headers = None
     if ns in CONTRIBUTED_NAMESPACES:
@@ -1070,7 +1334,8 @@ def atlas_geometry(request):
 
     from api.crc_client import crc_geometry
     meta: dict = {}
-    data = crc_geometry(pid, user=request.user, meta=meta, headers=headers)
+    data = crc_geometry(pid, user=request.user, meta=meta, headers=headers,
+                        allow_anonymous=atlas_public())
     if data is None:
         if meta.get("status") in (404, 413, 451) and meta.get("body"):
             body = dict(meta["body"])
@@ -1084,6 +1349,7 @@ def atlas_geometry(request):
     return JsonResponse(data)
 
 
+@atlas_endpoint("boundaries")
 def atlas_boundaries(request):
     """Name search over the OSM/OHM administrative boundaries behind the Atlas
     Areas panel, so a region can be found by typing rather than only by
@@ -1106,15 +1372,17 @@ def atlas_boundaries(request):
     the map on the tier the region is drawn at, instead of dropping the user at
     a zoom where their chosen region is not rendered.
     """
-    if not (request.user.is_authenticated and request.user.can_access_beta):
-        return JsonResponse({"error": "beta access required"}, status=403)
-
     query = (request.GET.get("q") or "").strip()
     if len(query) < 2:
         return JsonResponse({"results": []})
 
     namespace = (request.GET.get("namespace") or "").strip()
     namespaces = [namespace] if namespace in ("osm", "ohm") else ["osm", "ohm"]
+    if not is_beta(request.user):
+        hidden = hidden_namespaces(request.user)
+        namespaces = [n for n in namespaces if n not in hidden]
+        if not namespaces:
+            return JsonResponse({"results": [], "gateway": True})
     try:
         limit = max(1, min(50, int(request.GET.get("limit") or 20)))
     except (TypeError, ValueError):
@@ -1132,7 +1400,7 @@ def atlas_boundaries(request):
         "mode": mode,
         "namespaces": namespaces,
         "size": limit * 5,
-    }, user=request.user)
+    }, user=request.user, allow_anonymous=atlas_public())
     if data is None:
         # Was a 200 with empty results, which the Areas box rendered as "No
         # matching areas found" — an outage presented as a fact about the name.
@@ -1162,7 +1430,7 @@ def atlas_boundaries(request):
     ids = [r["place_id"] for r in results if r["place_id"]]
     if ids:
         from api.crc_client import crc_places
-        detail = crc_places(ids, user=request.user) or {}
+        detail = crc_places(ids, user=request.user, allow_anonymous=atlas_public()) or {}
         levels = {p.get("place_id"): p.get("boundary")
                   for p in (detail.get("places") or [])}
         for r in results:

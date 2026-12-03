@@ -110,6 +110,7 @@ export function classifyStatus(status) {
     if (status === 403) return 'beta';
     if (status === 404) return 'notfound';
     if (status === 451) return 'withheld';
+    if (status === 429) return 'busy';
     if (status === 504) return 'timeout';
     if (status >= 500) return 'unavailable';
     return 'error';
@@ -158,6 +159,7 @@ export function failureText(kind, what = 'This') {
         case 'timeout': return `${what} took too long to come back. The service is running — please try again.`;
         case 'unavailable': return `${what} is temporarily unavailable — the search service did not answer. Please try again shortly.`;
         case 'notfound': return `${what} could not be found.`;
+        case 'busy': return `${what} could not be run: too many requests just now. Please wait a minute and try again.`;
         default: return `${what} failed. Please try again.`;
     }
 }

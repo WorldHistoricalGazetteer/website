@@ -741,6 +741,14 @@ export function isBetaUser() {
     return !!(m && m.content === '1');
 }
 
+/** True when this viewer may use the Atlas's data (``<meta name="atlas-access">``, place#371):
+ *  a beta tester, or anyone once the Atlas is public. Not the same question as
+ *  :func:`isBetaUser`, which still decides the Record and Cluster links. */
+export function canUseAtlas() {
+    const m = typeof document !== 'undefined' && document.querySelector('meta[name="atlas-access"]');
+    return !!(m && m.content === '1') || isBetaUser();
+}
+
 /* ─── BETA: per-record actions (Record / Cluster / Similar) ──────────────
    Small icon actions on a single record, in the map popup and on Place List
    rows, for beta viewers only (everyone else gets no markup at all):

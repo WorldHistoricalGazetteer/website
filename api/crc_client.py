@@ -50,8 +50,9 @@ def _is_enabled(user=None, allow_anonymous: bool = False) -> bool:
     the public Record page's concordance (place#325, ruling SG 2026-10-21),
     which sets it only with ``V4_LANDING_ENABLED`` on and only for openly
     redistributable namespaces (``places.concordance.anonymous_gateway_namespaces``).
-    It must stay opt-in per call — every other gateway path is authenticated
-    by design, and Atlas itself is still beta-gated.
+    Also the Atlas's data views for a signed-out visitor when ``ATLAS_PUBLIC`` is on
+    (place#371, ``search.atlas_access``). It must stay opt-in per call — every other
+    gateway path is authenticated by design.
     """
     gateway_url = getattr(settings, "CRC_GATEWAY_URL", "")
     if not gateway_url:
@@ -92,7 +93,7 @@ def _headers() -> dict:
     return headers
 
 
-def crc_health(user=None) -> bool:
+def crc_health(user=None, allow_anonymous: bool = False) -> bool:
     """Quick reachability probe of the CRC gateway (the Pitt CRC VM).
 
     Returns ``True`` when the gateway answers at all (any HTTP status — even a
@@ -101,7 +102,7 @@ def crc_health(user=None) -> bool:
     timeout — i.e. the VM is down). Uses a SHORT fixed timeout so a down VM
     doesn't stall the Atlas page: this is a liveness check, not a query.
     """
-    if not _is_enabled(user):
+    if not _is_enabled(user, allow_anonymous=allow_anonymous):
         return False
     try:
         # A cheap GET to the gateway root; any HTTP response = reachable.
@@ -117,7 +118,8 @@ def crc_health(user=None) -> bool:
 # Public API
 # ---------------------------------------------------------------------------
 
-def crc_places(ids: list, user=None, meta: dict | None = None) -> dict | None:
+def crc_places(ids: list, user=None, meta: dict | None = None,
+               allow_anonymous: bool = False) -> dict | None:
     """Call the CRC gateway ``POST /api/places`` and return the full response.
 
     Fetches complete ``PlaceDetail`` records (names, types, geometries, links,
@@ -133,7 +135,7 @@ def crc_places(ids: list, user=None, meta: dict | None = None) -> dict | None:
     (unknown or malformed id) is an ANSWER, not a failure, and leaves ``meta``
     clean so the caller can still say "not found".
     """
-    if not _is_enabled(user):
+    if not _is_enabled(user, allow_anonymous=allow_anonymous):
         if meta is not None:
             meta["disabled"] = True
         return None
@@ -169,7 +171,7 @@ def crc_places(ids: list, user=None, meta: dict | None = None) -> dict | None:
 
 def crc_geometry(place_id: str, user=None, meta: dict | None = None,
                  max_bytes: int | None = None, tolerance: float | None = None,
-                 headers: dict | None = None) -> dict | None:
+                 headers: dict | None = None, allow_anonymous: bool = False) -> dict | None:
     """Call the CRC gateway ``GET /api/geometry/<place_id>`` and return its body.
 
     One place's authoritative geometry from the geom store (indexing plan
@@ -196,7 +198,7 @@ def crc_geometry(place_id: str, user=None, meta: dict | None = None,
       ``detail`` carrying an ``error`` is read as the route's own answer.
     * ``meta["disabled"]`` = True — never called.
     """
-    if not _is_enabled(user):
+    if not _is_enabled(user, allow_anonymous=allow_anonymous):
         if meta is not None:
             meta["disabled"] = True
         return None
@@ -280,8 +282,8 @@ def crc_search(options: dict, user=None) -> dict | None:
     return data
 
 
-def crc_search_status(options: dict, user=None,
-                      meta: dict | None = None) -> tuple[dict | None, str | None]:
+def crc_search_status(options: dict, user=None, meta: dict | None = None,
+                      allow_anonymous: bool = False) -> tuple[dict | None, str | None]:
     """Call the CRC gateway ``POST /api/search`` and return the FULL response.
 
     ``meta``, when given, receives ``meta["request"]``: the exact body sent to
@@ -326,7 +328,7 @@ def crc_search_status(options: dict, user=None,
     errors are not retried — a refused connection will be refused again, and
     retrying only doubles the wait before the user is told.
     """
-    if not _is_enabled(user):
+    if not _is_enabled(user, allow_anonymous=allow_anonymous):
         return None, "disabled"
 
     # Search mode: an explicit, valid `mode` wins (e.g. the Place List sends
@@ -540,7 +542,7 @@ def _truthy_flag(v):
 
 
 def crc_reconcile_search(normalised_query: dict, user=None, namespaces: set[str] | None = None,
-                         meta: dict | None = None) -> list[dict]:
+                         meta: dict | None = None, allow_anonymous: bool = False) -> list[dict]:
     """
     Call the CRC gateway ``/api/reconcile`` endpoint.
 
@@ -565,7 +567,7 @@ def crc_reconcile_search(normalised_query: dict, user=None, namespaces: set[str]
         ``{"_id": ..., "_score": ..., "_source": {...}}``, ready for
         ``make_candidate()``.  Returns ``[]`` on any error.
     """
-    if not _is_enabled(user):
+    if not _is_enabled(user, allow_anonymous=allow_anonymous):
         return []
 
     # Build the gateway request body from the normalised query
@@ -955,7 +957,7 @@ def crc_fetch_places(place_ids: list[str], user=None,
     return result
 
 
-def crc_extend(entity_ids: list[str], properties: list, user=None) -> dict:
+def crc_extend(entity_ids: list[str], properties: list, user=None, allow_anonymous: bool = False) -> dict:
     """
     Call the CRC gateway ``POST /api/extend`` endpoint for data extension.
 
@@ -982,7 +984,7 @@ def crc_extend(entity_ids: list[str], properties: list, user=None) -> dict:
 
         Returns ``{}`` on any error.
     """
-    if not _is_enabled(user):
+    if not _is_enabled(user, allow_anonymous=allow_anonymous):
         return {}
 
     if not entity_ids:
