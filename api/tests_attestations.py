@@ -284,7 +284,8 @@ class WriteTests(TestCase):
     def test_a_write_drops_the_cached_concordances_it_changes(self, post, revoke):
         from django.core.cache import cache
         body = {"place_a": "whg:5:a1", "place_b": "wd:Q90", "relation_type": "closeMatch"}
-        key = "concordance:v1:{}:{}"
+        from places.concordance import CONCORDANCE_CACHE_VERSION
+        key = f"concordance:v{CONCORDANCE_CACHE_VERSION}:" + "{}:{}"
         pk = 4242
         with mock.patch("api.attestations._place_side", side_effect=fake_side(places={"whg:5:a1": pk})):
             cache.set(key.format(pk, "beta"), {"stale": True}, 60)
