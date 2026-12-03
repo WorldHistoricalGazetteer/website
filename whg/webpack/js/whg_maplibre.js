@@ -146,7 +146,7 @@ function _covSprite(color, radius, grid, jit, seed) {
 // (skips any already present) and safe to call after every `setStyle`, which
 // clears the atlas — see the place#140 note above. Registered at the default
 // pixelRatio 1: passing `{pixelRatio:2}` with a runtime `ImageData` makes
-// MapLibre (5.3.1) paint the pattern INVISIBLE.
+// MapLibre paint the pattern INVISIBLE (observed on 5.3.1).
 maplibregl.Map.prototype.ensureCoverageSprites = function () {
 	for (const [key, color, r, g, j, , seed] of COV_LAYERS) {
 		const imgId = `whg_cov_${key}`;
@@ -1599,35 +1599,14 @@ maplibregl.Map = function (options = {}) {
 
     mapInstance.initOptions = chosenOptions;
 
-    // Every LATER projection change (the globe control, heroMap's bounds-driven
-    // globe↔flat switching) hits the same trap as place#237's opening one, because
-    // by then the raster-dem tiles have loaded. Drop their worker actors first so
-    // MapLibre's reload is a real load and the tiles can reach 'loaded' again;
-    // otherwise the map's readiness never recovers from a globe toggle. Private
-    // API, so it is guarded — if it moves we are no worse off than before.
-    const originalSetProjection = mapInstance.setProjection.bind(mapInstance);
-    mapInstance.setProjection = function (projection) {
-        try {
-            const caches = (mapInstance.style && mapInstance.style.sourceCaches) || {};
-            for (const id in caches) {
-                if (caches[id].getSource().type !== 'raster-dem') continue;
-                Object.values(caches[id]._tiles).forEach((tile) => { tile.actor = null; });
-            }
-        } catch (e) { /* not fatal: worst case is the pre-existing behaviour */ }
-        return originalSetProjection(projection);
-    };
-
     // Apply the opening projection at `style.load`, NOT at `load` (place#237).
     //
-    // MapLibre's Style._setProjectionInternal reloads EVERY source cache, and its
-    // RasterDEMTileSource.loadTile only sends a tile to the worker when
-    // `!tile.actor || tile.state === 'expired'`. A raster-dem tile that has already
-    // loaded once therefore enters state 'reloading' and never leaves it: the source
-    // never completes, map.loaded() stays false, and `idle` never fires — so anything
-    // waiting on idle (the Atlas loading overlay) waits for ever and the map reads as
-    // blank. `style.load` fires after the sources are registered but before any tile
-    // has loaded, so the reload is a no-op. This mirrors what heroMap.setBasemapStyle
-    // already does on a basemap swap, which is why a swap has been masking the stall.
+    // MapLibre's Style._setProjectionInternal reloads every source. Up to 5.20 a
+    // raster-dem tile that had already loaded then stuck in 'reloading', so
+    // map.loaded() stayed false and `idle` never fired (the Atlas loading overlay
+    // waited for ever). MapLibre fixed that in 5.21.0 (maplibre-gl-js#7284), which
+    // is why later projection changes need no workaround here; `style.load` is
+    // still the right moment for the opening one, before any tile is fetched.
     if (chosenOptions.globeControl && chosenOptions.globeMode) {
         mapInstance.once('style.load', () => {
             try { mapInstance.setProjection({ type: 'globe' }); } catch (e) { console.warn('Could not set globe projection:', e); }
@@ -1742,8 +1721,8 @@ maplibregl.Map = function (options = {}) {
 		if (chosenOptions.globeControl) {
 			mapInstance.addControl(new maplibregl.GlobeControl(), 'top-right');
 			// The projection itself is applied at `style.load`, above — setting it
-			// here (after the first tiles have loaded) permanently stalls any
-			// raster-dem source in the style. See place#237.
+			// here would reload sources after the first tiles have loaded (on
+			// MapLibre < 5.21 that stalled raster-dem sources: place#237).
 			// MapLibre adds a redundant `title` attribute to the globe control button after first click on it
 			const globeButton = mapInstance.getContainer().querySelector('.maplibregl-ctrl-globe');
 			if (globeButton) {
