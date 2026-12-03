@@ -79,7 +79,7 @@ class RefusalTests(SimpleTestCase):
     def test_view_answers_400_with_the_message_not_503(self):
         from search import views
         with patch("api.crc_client.crc_search_status") as cs:
-            def fake(options, user=None, meta=None):
+            def fake(options, user=None, meta=None, **kwargs):
                 meta["request"] = {"mode": "wildcard"}
                 meta["message"] = "Give at least 3 letters."
                 return None, "invalid"

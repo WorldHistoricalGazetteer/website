@@ -63,6 +63,9 @@ except FileNotFoundError:
 # places.v4_landing.v4_landing_enabled(). Set V4_LANDING_ENABLED=1 in env or local_settings.
 V4_LANDING_ENABLED = os.environ.get('V4_LANDING_ENABLED', '') == '1' or bool(globals().get('V4_LANDING_ENABLED', False))
 
+# place#371: open the Atlas and Gazetteers pages to everyone (search/atlas_access.py). Default off.
+ATLAS_PUBLIC = os.environ.get('ATLAS_PUBLIC', '') == '1' or bool(globals().get('ATLAS_PUBLIC', False))
+
 # The /principles/ page (DRAFT text from WHG_V4_Principles.docx, awaiting review). OFF: the page 404s for
 # everyone but staff (who see it with a DRAFT banner, noindex), and it is absent from the About menu and the
 # sitemap. Set PRINCIPLES_PAGE_ENABLED=1 in env or local_settings once the text has been signed off.
@@ -146,6 +149,9 @@ if 'test' in sys.argv:
     CELERY_ALWAYS_EAGER = True
 else:
     CELERY_ALWAYS_EAGER = False
+
+# Used by `manage.py test` only: stops any test reaching DataCite (DOI registration).
+TEST_RUNNER = 'whg.no_datacite_runner.NoDataCiteTestRunner'
 
 SITE_ID = 1
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'

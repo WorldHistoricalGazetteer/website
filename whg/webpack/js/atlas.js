@@ -22,7 +22,7 @@ import { ATLAS_DEFAULT_THETA, ATLAS_DEFAULT_MATCH_MODE, ATLAS_DEFAULT_CLUSTERING
 import { encodeRecipeToken, decodeRecipeToken, recipePid, retrievalFromSearchBody, RecipeError } from './locus_recipe.js';
 import PlaceList from './atlasPlaceList.js';
 import { initPeriodPicker } from './atlasPeriod.js';
-import { setWebTemplates, renderAttestControl, isBetaUser, LOCUS_PAGE_URL, LOCUS_TOKEN_PARAM, renderLocationProvenance } from './gazetteerInteraction.js';
+import { setWebTemplates, renderAttestControl, isBetaUser, canUseAtlas, LOCUS_PAGE_URL, LOCUS_TOKEN_PARAM, renderLocationProvenance } from './gazetteerInteraction.js';
 import { idbGet, idbPut, loadAatVocab, aatVocabLoadError } from './aatVocab.js';
 import { variantLabels } from './toponyms.js';
 import { setTooltipText } from './tooltipHygiene';
@@ -1051,7 +1051,7 @@ Promise.all([
         openPortal: openAtlasPortal,
         showPanelView: showPanelView,
         getCsrf: () => csrfToken,
-        canUseGateway: isBetaUser,              // gated endpoints: ask only when the answer can be 200
+        canUseGateway: canUseAtlas,              // gated endpoints: ask only when the answer can be 200
         onGatewayStatus: setGatewayAvailable,   // report gateway up/down from list fetches
         onPlaceFocused: updatePlaceUrl,         // reflect the opened place in the URL
         copyLink: copyPlaceLink,                // row share button → clipboard
@@ -1120,10 +1120,9 @@ Promise.all([
             gwBanner.hidden = true;
         });
     }
-    // Only beta users' search goes through the gateway. /atlas/status/ answers
-    // gateway:false for an anonymous visitor (it never probes for them), which
-    // raised "search is offline" over a legacy search that works fine.
-    if (isBetaUser()) fetch('/atlas/status/', { credentials: 'same-origin' })
+    // Probe only for viewers who may search: /atlas/status/ answers gateway:false
+    // for anyone it never probes for, which would raise a false "offline" banner.
+    if (canUseAtlas()) fetch('/atlas/status/', { credentials: 'same-origin' })
         .then(r => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
         .then(d => { if (d) setGatewayAvailable(d.gateway !== false); })
         .catch((e) => {
@@ -2752,28 +2751,14 @@ function initiateToponymSearch(opts = {}) {
     const resultsDiv = document.getElementById('atlas_search_results');
     resultsDiv.innerHTML = '<div class="p-3 text-center"><i class="fas fa-spinner fa-spin"></i> Searching…</div>';
 
-    // BETA: route through the CRC gateway (/atlas/search/) for client-side
-    // clustering. Non-beta users stay on the legacy Django /search/index/ path.
-    if (isBetaUser()) {
-        initiateGatewaySearch(options);
+    // One search path (place#371): the CRC gateway, via /atlas/search/. A viewer
+    // who may not use it is told so; the old /search/index/ fallback answered
+    // every Atlas search with "no results".
+    if (!canUseAtlas()) {
+        resultsDiv.innerHTML = `<div class="p-3 text-body">${failureHtml('beta', 'Search')}</div>`;
         return;
     }
-
-    $.ajax({
-        type: 'POST',
-        url: '/search/index/',
-        data: JSON.stringify(options),
-        contentType: 'application/json',
-        headers: { 'X-CSRFToken': csrfToken },
-        success: function (data) {
-            console.log('Atlas: search completed', data);
-            renderToponymResults(data);
-        },
-        error: function (error) {
-            console.error('Atlas: search error', error);
-            resultsDiv.innerHTML = '<div class="p-3 text-danger">Search failed. Please try again.</div>';
-        },
-    });
+    initiateGatewaySearch(options);
 }
 
 // ── BETA: gateway-routed clustered search ───────────────────────────────────
@@ -3366,7 +3351,8 @@ function renderClusters() {
             html += `<button class="atlas-portal-open btn btn-sm btn-link p-0" data-portal-pid="${escapeHtml(rep.place_id)}" title="Open place details" aria-label="Open place details"><i class="fas fa-circle-info"></i></button>`;
         }
         // The shareable (unminted) locus page for this cluster (place#325 Stage 2).
-        html += locusLinkHtml(cluster, ci, params, locusDebug);
+        // The Locus page is still beta (place#371).
+        if (isBetaUser()) html += locusLinkHtml(cluster, ci, params, locusDebug);
         html += `</div>`;
         // Cluster-level facets: countries, AAT types common to all members, and
         // the overall attested date span. (Namespaces are shown per member below.)
