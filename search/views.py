@@ -572,7 +572,9 @@ def atlas_search(request):
     if not isinstance(options, dict):
         options = {}
 
+    asked = None
     if not is_beta(request.user):
+        asked = dict(options)
         _clamp_public_paging(options)
         emptied = (_withhold_embargoed_scope(options, request.user)
                    or _withhold_hidden_containers(options, request.user))
@@ -582,7 +584,24 @@ def atlas_search(request):
     withheld_scope = _withhold_hidden_dataset_scope(options, request.user)
     if withheld_scope is not None:
         return withheld_scope
-    return _gateway_search_response(options, request.user, hit_record_urls=True)
+    return _gateway_search_response(options, request.user, hit_record_urls=True, asked=asked)
+
+
+def _echo_as_asked(sent, options, asked):
+    """The request echo with what the public rules narrowed put back as the caller asked it. A
+    locus recipe is built from the echo, and records the caller's own search: the rules apply
+    again when it is resolved. (The narrowed source list names datasets as ``whg:<id>``, which
+    a recipe cannot hold, so every public locus link failed.)"""
+    if sent is None or asked is None:
+        return sent
+    sent = dict(sent)
+    for key in ("namespaces", "contained_in", "size"):
+        if options.get(key) != asked.get(key):
+            if key in asked:
+                sent[key] = asked[key]
+            else:
+                sent.pop(key, None)
+    return sent
 
 
 _DATASET_SCOPE_RE = re.compile(r"^whg:(\d+)$", re.IGNORECASE)
@@ -943,7 +962,7 @@ def _restrict_public_hits(data, user, options):
     return data
 
 
-def _gateway_search_response(options, user, extra=None, hit_record_urls=False):
+def _gateway_search_response(options, user, extra=None, hit_record_urls=False, asked=None):
     """Run one gateway search for a beta user and answer as ``atlas_search``
     always has; shared with the locus resolver. ``extra`` is merged into a
     successful (or timed-out) body.
@@ -961,7 +980,7 @@ def _gateway_search_response(options, user, extra=None, hit_record_urls=False):
         empty = {
             "hits": [], "total": 0, "edges": [],
             "clustering_params": None, "toponym_stoplist": [],
-            "request": meta.get("request"),
+            "request": _echo_as_asked(meta.get("request"), options, asked),
         }
         if failure == "invalid":
             # The gateway refused the wildcard pattern. A 400 with its message, not a 503: the service is
@@ -984,7 +1003,7 @@ def _gateway_search_response(options, user, extra=None, hit_record_urls=False):
         _restrict_public_hits(data, user, options)
     if hit_record_urls:
         _add_hit_record_urls(data, user)
-    data["request"] = meta.get("request")
+    data["request"] = _echo_as_asked(meta.get("request"), options, asked)
     data.update(extra)
     data["gateway"] = True
     return JsonResponse(data)
@@ -1301,13 +1320,7 @@ def atlas_locus_resolve(request):
     if resp.status_code != 200:
         return resp
     data = json.loads(resp.content)
-    sent = dict(data.get("request") or {})
-    for key in ("namespaces", "contained_in", "size"):     # what the public rules may narrow
-        if options.get(key) != asked.get(key):
-            if key in asked:
-                sent[key] = asked[key]
-            else:
-                sent.pop(key, None)
+    sent = _echo_as_asked(data.get("request") or {}, options, asked)
     drift = retrieval_round_trips(recipe, sent)
     if drift is not None:
         logger.error("atlas_locus_resolve: %s (token %s…)", drift, canonical_token[:40])

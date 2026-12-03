@@ -18,6 +18,7 @@ from django.test import override_settings
 from api.tests_edop_client import AREA, FakeTransport
 from places.models import PlaceLink
 from places.tests_enrichment_views import _PublicFixture, honest_fetch
+from places.locus_recipe import retrieval_from_search_body
 from search.tests_locus import GATEWAY, PARAMS, POST, SIMPLE, FakeGateway, token
 
 LOCMEM = {**settings.CACHES, "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache",
@@ -212,6 +213,21 @@ class LocusPublicTests(_Base):
             self.assertEqual(gateway.bodies[-1]["namespaces"], ["gn"])
             self.assertIn("record_urls", r.json())
             self.assertIn("recipe", r.json())
+
+    def test_search_echo_is_what_was_asked_so_a_locus_link_can_be_made(self):
+        # Narrowed to a source list naming datasets: the gateway gets it, the echo does not.
+        narrowed = patch("search.views._visible_dataset_scope", return_value=["whg:5"])
+        for user in self.public_users():
+            for asked in ({}, {"namespaces": ["gn", "whg"]}):
+                gateway = FakeGateway()
+                with narrowed, patch(POST, side_effect=gateway):
+                    r = self.post("/atlas/search/", {"qstr": "Berlin", "mode": "fuzzy", **asked}, user)
+                self.assertEqual(r.status_code, 200, r.content)
+                self.assertIn("whg:5", gateway.bodies[-1]["namespaces"])
+                echo = r.json()["request"]
+                self.assertEqual(echo.get("namespaces"), asked.get("namespaces"))
+                self.assertEqual(echo["query"], "Berlin")
+                retrieval_from_search_body(echo)  # raises if a recipe cannot hold it
 
     def test_resolve_narrows_for_the_public_without_calling_it_drift(self):
         both = token(dict(SIMPLE, namespaces=["emb", "gn"], size=5000))
