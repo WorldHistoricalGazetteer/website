@@ -728,7 +728,12 @@ def atlas_place(request):
     """
     if not (request.user.is_authenticated and request.user.can_access_beta):
         return JsonResponse({"error": "beta access required"}, status=403)
-    pid = request.GET.get("id") or request.GET.get("pid")
+    pid = (request.GET.get("id") or request.GET.get("pid") or "").strip()
+    # The entity form ("place:whg:5:1") is reduced BEFORE the checks below: the gateway
+    # accepts it, so left on, the dataset-visibility check would be asked about a
+    # namespace called "place" and skipped.
+    if pid.startswith("place:"):
+        pid = pid[len("place:"):]
     if not pid:
         return JsonResponse({"error": "missing id"}, status=400)
 
