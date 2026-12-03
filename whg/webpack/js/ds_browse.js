@@ -194,7 +194,8 @@ function initMapInteractions(table) {
     });
 
     whg_map.on('mousemove', e => {
-        const features = whg_map.queryRenderedFeatures(e.point);
+        // A density heatmap is not a place: MapLibre >= 5.7.2 returns heatmap features here.
+        const features = whg_map.queryRenderedFeatures(e.point).filter(f => f.layer.type !== 'heatmap');
         if (!features.length) return clearPopup();
 
         const topFeature = features[0];

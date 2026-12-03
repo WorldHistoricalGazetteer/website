@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-19",
+ "generated": "2026-12-03",
  "count": 71,
  "packages": [
   {
@@ -326,7 +326,7 @@
   },
   {
    "name": "fast-uri",
-   "version": "3.1.8",
+   "version": "3.1.9",
    "license": "BSD-3-Clause",
    "url": "https://github.com/fastify/fast-uri",
    "direct": false
@@ -389,7 +389,7 @@
   },
   {
    "name": "maplibre-gl",
-   "version": "5.24.0",
+   "version": "5.24.1",
    "license": "BSD-3-Clause",
    "url": "https://github.com/maplibre/maplibre-gl-js",
    "direct": true

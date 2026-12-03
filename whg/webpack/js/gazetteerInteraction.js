@@ -1004,7 +1004,8 @@ function _bindPopupTooltips() {
 // Once its content is in, the popup is fitted into the largest clear part of the
 // visible map: its width capped to that area, its height capped only if it would
 // not otherwise fit; if it is still not wholly in the clear, its anchor is fixed
-// (MapLibre 5.3.1, the CDN pin, has no popup ``padding`` to steer auto-anchoring)
+// (written for MapLibre 5.3.1, which had no popup ``padding`` option to steer
+// auto-anchoring; 5.16 added one, not used here)
 // and the map panned by the smallest offset that brings the place (and so its
 // popup) into the clear. Nothing moves when the popup already fits. If even
 // the best clear area is too short for the popup (a landscape phone), the

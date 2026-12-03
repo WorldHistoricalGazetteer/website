@@ -120,6 +120,8 @@ node_modules/
 whg/static/webpack/
 
 package-lock.json
+# the collaboration server image is built with `npm ci` from its own lockfile
+!hocuspocus/package-lock.json
 /.ssh
 data/ca-cert.pem
 /whg/authorisation/*
@@ -133,6 +135,8 @@ whg_credentials.zip
 /whg/static/webpack
 /datasets/static/files
 package-lock.json
+# the collaboration server image is built with `npm ci` from its own lockfile
+!hocuspocus/package-lock.json
 .idea/misc.xml
 /remote_datasets_cache
 

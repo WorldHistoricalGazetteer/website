@@ -634,7 +634,9 @@ CLICK_PREP_JS = """(t) => {
 
 CLICK_RESULT_JS = """() => {
     const m = window.heroMapInstance;
-    const ov = m && m.getSource('filter-overlay') && m.getSource('filter-overlay')._data;
+    // serialize(), not the private _data (its shape differs between MapLibre 5.3.1 and 5.24)
+    const src = m && m.getSource('filter-overlay');
+    const ov = src && src.serialize().data;
     return {
         clicks: window.__smokeClicks || [],
         chips: [...document.querySelectorAll('.filter-chip[data-region-id]')].map(e => e.dataset.regionId),
