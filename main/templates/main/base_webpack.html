@@ -225,15 +225,15 @@
                         <a class="nav-link" href="{% url 'teaching' %}">Teaching</a>
                     </li>
                     {% if user.can_access_beta %}
-                    {% comment %}Atlas + Gazetteers — BETA preview (place#111). Spatio-temporal explorer + gazetteer-registry browser, ported from the atlas branch. Gated to staff/beta_tester (can_access_beta) until public launch. Plain nav labels with a small muted 'beta', no more prominent than the other menu items (the Workbench beta menu keeps its pill).{% endcomment %}
+                    {% comment %}Atlas + Gazetteers — BETA preview (place#111). Spatio-temporal explorer + gazetteer-registry browser, ported from the atlas branch. Gated to staff/beta_tester (can_access_beta) until public launch. Plain nav labels with a superscript TEST ('beta' means little to most readers), as the Workbench menu below.{% endcomment %}
                     <li class="nav-item">
-                        <a class="nav-link" href="{% url 'atlas-page' %}" title="Beta preview — Atlas spatio-temporal explorer (place#111)">
-                            <span class="nav-beta-quiet" style="white-space:nowrap;">Atlas <span class="text-muted" style="font-size:.7em; text-transform:uppercase;">beta</span></span>
+                        <a class="nav-link" href="{% url 'atlas-page' %}" title="Test version — Atlas, explore places by map and date">
+                            <span class="nav-test-label" style="white-space:nowrap;">Atlas<sup class="text-muted" style="font-size:.6em; letter-spacing:.5px; margin-left:1px;">TEST</sup></span>
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link" href="{% url 'atlas-page' %}?panel=gazetteers&amp;gmode=explore" title="Beta preview — Gazetteers registry browser (place#111)">
-                            <span class="nav-beta-quiet" style="white-space:nowrap;">Gazetteers <span class="text-muted" style="font-size:.7em; text-transform:uppercase;">beta</span></span>
+                        <a class="nav-link" href="{% url 'atlas-page' %}?panel=gazetteers&amp;gmode=explore" title="Test version — browse the gazetteers WHG draws on">
+                            <span class="nav-test-label" style="white-space:nowrap;">Gazetteers<sup class="text-muted" style="font-size:.6em; letter-spacing:.5px; margin-left:1px;">TEST</sup></span>
                         </a>
                     </li>
                     <li class="nav-item">
@@ -245,13 +245,11 @@
                     </li>
                     {% endif %}
                     {% if user.can_access_beta %}
-                    {% comment %}Collaborative Workbench — BETA, unpublished preview (place#111/#112). Whole menu is gated to staff/superusers and beta_tester-role users (can_access_beta); non-beta users never see it. Burnt-orange pill signals an in-development feature not yet public.{% endcomment %}
+                    {% comment %}Collaborative Workbench — BETA, unpublished preview (place#111/#112). Whole menu is gated to staff/superusers and beta_tester-role users (can_access_beta); non-beta users never see it. A superscript TEST marks an in-development feature.{% endcomment %}
                     <li class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown"
-                           aria-expanded="false" title="Beta preview — collaborative Workbench (place#111/#112)">
-                            <span class="nav-beta-pill" style="display:inline-block; border-radius:4px; background:#c2410c; color:#fff; padding:1px 9px; font-weight:600;">
-                                <i class="fas fa-flask" style="margin-right:4px;"></i>Workbench <span style="font-size:10px; text-transform:uppercase; letter-spacing:.5px; opacity:.85;">beta</span>
-                            </span>
+                           aria-expanded="false" title="Test version — collaborative Workbench">
+                            <span class="nav-test-label" style="white-space:nowrap;">Workbench<sup class="text-muted" style="font-size:.6em; letter-spacing:.5px; margin-left:1px;">TEST</sup></span>
                         </a>
                         <ul class="dropdown-menu dropdown-menu-end" style="max-width:340px;">
                             <li><a class="dropdown-item" href="{% url 'workbench-new' %}"

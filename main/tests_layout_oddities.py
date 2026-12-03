@@ -243,7 +243,7 @@ class _BrowserBase(LiveServerTestCase):
 
 PILLS = """() => {
   const nav = document.querySelector('header nav.navbar');
-  const pills = [...document.querySelectorAll('#navbarSupportedContent .nav-beta-quiet, #navbarSupportedContent .nav-beta-pill')].map(s => {
+  const pills = [...document.querySelectorAll('#navbarSupportedContent .nav-test-label')].map(s => {
     const lh = parseFloat(getComputedStyle(s).lineHeight);
     return {text: s.textContent.replace(/\\s+/g, ' ').trim(), rects: s.getClientRects().length,
             h: s.getBoundingClientRect().height, w: s.getBoundingClientRect().width, lh,
@@ -296,7 +296,7 @@ class BetaPillTests(_BrowserBase):
                     self.assertEqual(m["inner"], w)
                     self.assertTrue(m["expanded"], f"{path} @{w}: the nav is not expanded: {m}")
                     self.assertEqual([p["text"] for p in m["pills"]],
-                                     ["Atlas beta", "Gazetteers beta", "Workbench beta"], f"{path} @{w}: {m}")
+                                     ["AtlasTEST", "GazetteersTEST", "WorkbenchTEST"], f"{path} @{w}: {m}")
                     if path != "/":
                         self.assertTrue(m["brandShown"], f"{path} @{w}: brand text not shown: {m}")
                     for p in m["pills"]:
