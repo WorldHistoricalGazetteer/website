@@ -143,6 +143,9 @@ if 'test' in sys.argv:
 else:
     CELERY_ALWAYS_EAGER = False
 
+# Used by `manage.py test` only: stops any test reaching DataCite (DOI registration).
+TEST_RUNNER = 'whg.no_datacite_runner.NoDataCiteTestRunner'
+
 SITE_ID = 1
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
