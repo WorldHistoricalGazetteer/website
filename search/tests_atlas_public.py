@@ -270,6 +270,138 @@ class PublicContributedTests(PublicBase):
 
 
 @override_settings(ATLAS_PUBLIC=True)
+class PublicReferenceTests(PublicBase):
+    """What a VISIBLE record carries about hidden ones: links, relations, hard-link edges,
+    lent geometry, facets, and ids a caller names. Hidden = the embargoed source and a private
+    and an embargoed dataset (all owned by the beta user, who is the presence in each test)."""
+
+    EMB_URL = "https://emb.example.org/place/7"
+    OPEN_URL = "https://open.example.org/place/7"
+
+    def setUp(self):
+        super().setUp()
+        from datasets.models import Dataset
+        GazetteerRegistryEntry.objects.filter(id=EMB).update(
+            web_item="https://emb.example.org/place/<id>")
+        with patch("datasets.signals.doi"):
+            made = {label: Dataset.objects.create(
+                owner=self.beta, label=label, title=label, description="D", creator="C",
+                webpage="https://example.org/d", public=label != "tp_private", ds_status="indexed")
+                for label in ("tp_public", "tp_private", "tp_embargoed")}
+        GazetteerRegistryEntry.objects.create(
+            id=f"whg:{made['tp_embargoed'].pk}", name="E", namespace="whg",
+            entry_class="dataset", status="embargoed")
+        # the umbrella row, so the embargoed dataset row does not hide all of `whg`
+        GazetteerRegistryEntry.objects.update_or_create(
+            id="whg", defaults={"name": "WHG", "namespace": "whg",
+                                "entry_class": "authority", "status": "published"})
+        self.ids = {label: f"whg:{ds.pk}:1" for label, ds in made.items()}
+        self.shown = [f"{OPEN}:2", self.ids["tp_public"], self.OPEN_URL]
+        self.secret = [f"{EMB}:2", f"place:{EMB}:3", self.EMB_URL, self.ids["tp_private"],
+                       self.ids["tp_embargoed"],
+                       f"https://whgazetteer.org/entity/place:{self.ids['tp_private']}/"]
+
+    def links(self):
+        return [{"type": "closeMatch", "identifier": i} for i in self.shown + self.secret]
+
+    def answer(self, url, json=None, **kwargs):
+        self.posted.append(json)
+        if url.endswith("/api/places"):
+            place = dict(
+                _hit(OPEN), place_id=json["ids"][0], links=self.links(), repr_point=[9, 9],
+                relations=[{"relation_type": "within", "related_place_id": i, "label": "n"}
+                           for i in self.shown + self.secret],
+                geometries=[{"repr_point": [9, 9], "source": EMB, "geom": SQUARE},
+                            {"repr_point": [2, 2], "source": CLOSED, "geom": SQUARE},
+                            {"repr_point": [3, 3], "source": OPEN, "geom": SQUARE}])
+            return _Resp(200, {"places": [place]})
+        here = f"{OPEN}:1"
+        edges = [{"a": here, "b": i, "source": "contributor:1"} for i in self.shown + self.secret]
+        edges.append({"a": here, "b": f"{OPEN}:3", "source": EMB})
+        return _Resp(200, {
+            "hits": [dict(_hit(OPEN), links=self.links(), links_total=len(self.links()))],
+            "total": 1, "edges": edges,
+            "facets": {"custom_types": [{"identifier": "s", "label": "s", "count": 1}]}})
+
+    def ask(self, call):
+        self.posted = []
+        with patch(POST, side_effect=self.answer):
+            return call()
+
+    def everyone_public(self):
+        for user in (None, self.normal):
+            if user:
+                self.client.force_login(user)
+            yield user
+
+    def test_search_hit_links_and_edges(self):
+        everything = sorted(self.shown + self.secret)
+        for _ in self.everyone_public():
+            data = self.ask(lambda: self.search(include_links=True)).json()
+            hit = data["hits"][0]
+            self.assertEqual(sorted(x["identifier"] for x in hit["links"]), sorted(self.shown))
+            self.assertEqual(hit["links_total"], len(self.shown))
+            self.assertEqual(sorted(e["b"] for e in data["edges"]), sorted(self.shown))
+        self.client.force_login(self.beta)
+        data = self.ask(lambda: self.search(include_links=True)).json()
+        self.assertEqual(sorted(x["identifier"] for x in data["hits"][0]["links"]), everything)
+        self.assertEqual(sorted(e["b"] for e in data["edges"]),
+                         sorted(everything + [f"{OPEN}:3"]))
+
+    def test_facets_that_may_count_a_hidden_dataset(self):
+        # unscoped, or scoped to all contributed data: the registry lists a hidden dataset
+        for scope in ({}, {"namespaces": [OPEN, "whg"]}):
+            self.assertEqual(self.ask(lambda: self.search(**scope)).json()["facets"], {})
+        # a scope that cannot reach contributed data keeps its facets
+        self.assertTrue(self.ask(lambda: self.search(namespaces=[OPEN])).json()["facets"])
+        self.client.force_login(self.beta)
+        self.assertTrue(self.ask(lambda: self.search()).json()["facets"])
+
+    def test_place_links_relations_and_lent_geometry(self):
+        for _ in self.everyone_public():
+            data = self.ask(lambda: self.place(OPEN)).json()
+            self.assertEqual(sorted(x["identifier"] for x in data["links"]), sorted(self.shown))
+            self.assertEqual(sorted(x["related_place_id"] for x in data["relations"]),
+                             sorted(self.shown))
+            self.assertEqual([g["source"] for g in data["geometries"]], [CLOSED, OPEN])
+            self.assertNotIn("geom", data["geometries"][0])
+            self.assertIn("geom", data["geometries"][1])
+            self.assertEqual(data["repr_point"], [2, 2])
+        self.client.force_login(self.beta)
+        data = self.ask(lambda: self.place(OPEN)).json()
+        self.assertEqual(len(data["links"]), len(self.shown + self.secret))
+        self.assertEqual(len(data["relations"]), len(self.shown + self.secret))
+        self.assertEqual(len(data["geometries"]), 3)
+        self.assertIn("geom", data["geometries"][0])
+
+    def test_place_entity_form_is_checked_like_the_plain_id(self):
+        def get(pid):
+            return self.ask(lambda: self.client.get("/atlas/place/", {"id": f"place:{pid}"}))
+        hidden = [f"{EMB}:1", self.ids["tp_private"], self.ids["tp_embargoed"]]
+        for _ in self.everyone_public():
+            for pid in hidden:
+                self.assertEqual(get(pid).status_code, 404, pid)
+                self.assertEqual(self.posted, [], pid)
+            self.assertEqual(get(self.ids["tp_public"]).status_code, 200)
+            self.assertEqual(self.posted[-1]["ids"], [self.ids["tp_public"]])
+        self.client.force_login(self.beta)
+        for pid in hidden:
+            self.assertEqual(get(pid).status_code, 200, pid)
+
+    def test_hidden_search_containers_are_not_sent_to_the_gateway(self):
+        hidden = [f"{EMB}:1", f"place:{self.ids['tp_private']}", self.ids["tp_embargoed"]]
+        for _ in self.everyone_public():
+            response = self.ask(lambda: self.search(contained_in=hidden))
+            self.assertEqual(response.json()["hits"], [])
+            self.assertEqual(self.posted, [], "never widened to an unscoped search")
+            self.ask(lambda: self.search(contained_in=hidden + [f"{OPEN}:1"]))
+            self.assertEqual(self.posted[-1]["contained_in"], [f"{OPEN}:1"])
+        self.client.force_login(self.beta)
+        self.ask(lambda: self.search(contained_in=hidden))
+        self.assertEqual(len(self.posted[-1]["contained_in"]), 3)
+
+
+@override_settings(ATLAS_PUBLIC=True)
 class ThrottleTests(PublicBase):
     def rates(self, caller, total):
         return {k: (caller, total) for k in ("search", "place", "boundaries", "geometry", "periods")}
