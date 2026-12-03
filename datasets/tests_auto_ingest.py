@@ -296,7 +296,9 @@ class DriveTests(Base):
         self.start_job()
         self.assertEqual(self.post.call_args.kwargs["json"],
                          {"namespace": f"whg:{self.ds.pk}", "action": "retract"})
+        self.row()  # as if an index job already running had pushed it back
         self.assertEqual(self.finish(indexed=False, stages={"tiles": "ok: removed"})["status"], "done")
+        self.assertFalse(GazetteerRegistryEntry.objects.filter(id=f"whg:{self.ds.pk}").exists())
 
 
 class DiscoveryLicenceTests(Base):

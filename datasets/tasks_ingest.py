@@ -111,6 +111,9 @@ def drive_dataset_ingestion(dataset_id):
             if body.get("indexed") is not (rec.action == ingest.INDEX):
                 return _finish(rec, "failed", f"job completed but indexed={body.get('indexed')!r}")
             stages = body.get("stages") or {}
+            if rec.action == ingest.RETRACT:
+                # An index job that was already running may have pushed the row back.
+                ingest.remove_registry_row(dataset_id)
             problems = stage_problems(stages)
             return _finish(rec, "partial" if problems else "done", "; ".join(problems), stages)
 
