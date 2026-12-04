@@ -426,7 +426,10 @@ maplibregl.Map.prototype.loadGazetteerStyle = async function (id) {
 			this.addLayer({
 				id: `${baseId}_coverage_line`, type: 'line', source: id, 'source-layer': sourceLayer,
 				maxzoom: COV_MAXZOOM,
-				filter: ['==', ['get', 'coverage'], 1],
+				// A `coarse` footprint stands in for shapes that may not be
+				// redistributed. It is tiled with no edge overlap, so an outline
+				// would also trace the tile edges.
+				filter: ['all', ['==', ['get', 'coverage'], 1], ['!', ['has', 'coarse']]],
 				paint: { 'line-color': COV_BORDER, 'line-width': 1.5, 'line-opacity': 0.8 },
 			}, beforeId);
 		}
