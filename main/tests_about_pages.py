@@ -182,7 +182,8 @@ class AboutPagesTests(TestCase):
             self.assertNotIn(gone, html, gone)
         for kept in ("BSD", "first-class way to use WHG", "without lowering the bar", "plato.pelagios.org",
                      "/licenses/", "/about/#funding", "place/issues/352", "V4 requirements checklist",
-                     "MCP server", "<strong>Aspiration:", "<li>a reference work</li>"):
+                     "MCP server", "<strong>Aspiration:", "<li>a reference work</li>", 'id="ai"',
+                     "Unchecked records are not accepted for publication."):
             self.assertIn(kept, html, kept)
 
     @override_settings(PRINCIPLES_PAGE_ENABLED=True)
