@@ -23,6 +23,12 @@ except ImportError:
 
 ENV_CONTEXT = os.environ.get('ENV_CONTEXT', 'dev-whgazetteer-org')  # Default if ENV_CONTEXT is not set
 
+# EDOPS v1 alpha trial (place#376): the dev SERVER only. The variable must be set, not
+# defaulted, so local runs and tests keep the live service; production never matches.
+if os.environ.get('ENV_CONTEXT') == 'dev-whgazetteer-org':
+    EDOP_BASE_URL = globals().get('EDOP_BASE_URL', 'https://edopsv1a.computingplace.org')
+    EDOP_PROFILE = globals().get('EDOP_PROFILE', True)
+
 # ── Elasticsearch read-only guard ────────────────────────────────────────────
 # dev/local have no ES index of their own and are pointed at the PRODUCTION
 # indexes (whg/pub). Wrap ES_CONN so publishing / re-indexing / any write path

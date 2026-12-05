@@ -404,8 +404,8 @@ function signatureCard(sig, data, perMember) {
 function attributionHTML(a) {
     if (!a) return '';
     return `<p class="enr-attribution small">Environmental data from <a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.service)}</a>,
-        ${esc(a.provider)}, which draws on HydroATLAS/BasinATLAS, LMR v2.1, eVolv2k v4 and HYDE 3.4.
-        <a href="${esc(a.codebook_url)}" target="_blank" rel="noopener noreferrer">What the variables mean</a>. ${esc(a.note)}</p>`;
+        ${esc(a.provider)}, which draws on HydroATLAS/BasinATLAS, LMR v2.1, eVolv2k v4 and HYDE 3.5.
+        <a href="${esc(a.codebook_url)}" target="_blank" rel="noopener noreferrer">What the variables mean</a>. ${esc(a.note)}${a.licence ? ` <span class="enr-licence">Licence: ${esc(a.licence)}</span>` : ''}</p>`;
 }
 
 function renderEnvironment(body, data) {

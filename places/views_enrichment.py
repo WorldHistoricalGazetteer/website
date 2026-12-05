@@ -148,7 +148,9 @@ def _throttled(request, throttle_cls):
 def _edops_budget(request, plan):
     """ATLAS_PUBLIC callers are also charged for each request that would go to EDOPS."""
     if is_public_caller(request.user):
-        return public_throttle(request, "edops", len(plan["requests"]))
+        from api.edop_client import profile_requests
+        n = len(plan["requests"]) + sum(1 for p in profile_requests(plan["requests"]) if p)
+        return public_throttle(request, "edops", n)
     return None
 
 
@@ -169,7 +171,7 @@ def _member_view(m: dict) -> dict:
                                                             or valid_point(outside_view(m).get("repr_point")))}
 
 
-def _environment_payload(plan: dict, results: list, members: list) -> dict:
+def _environment_payload(plan: dict, results: list, members: list, profiles: list) -> dict:
     """One response shape for both pages. ``signatures`` is one entry per distinct
     signature; per-member basin answers that landed in the same basin are merged, so
     the page shows "these 3 members share basin 4620" once. Each signature also carries
@@ -185,10 +187,10 @@ def _environment_payload(plan: dict, results: list, members: list) -> dict:
                                      if edop.valid_point(outside_view(m).get("repr_point"))
                                      and m.get("offsite") is not False]]
     by_unit = {}
-    for res, keys in zip(results, groups):
+    for res, keys, prof in zip(results, groups, profiles or [None] * len(results)):
         pub = edop.public_result(res, members=list(keys))
         from api import edops_whgmodal
-        pub["whgmodal"] = edops_whgmodal.fetch_whgmodal(res)
+        pub["whgmodal"] = edops_whgmodal.fetch_whgmodal(res, prof)
         if plan.get("kind") == "per_member" and pub["status"] == edop.STATUS_OK:
             unit = (pub["summary"] or {}).get("unit") or {}
             uid = (unit.get("level"), unit.get("basin_id"), pub["request"].get("from_year"),
@@ -208,7 +210,7 @@ def _environment_payload(plan: dict, results: list, members: list) -> dict:
     else:
         overall = statuses[0] if statuses else "no_location"
     return {"status": overall, "plan": plan_view, "signatures": sigs,
-            "members": [_member_view(m) for m in members], "attribution": edop.ATTRIBUTION}
+            "members": [_member_view(m) for m in members], "attribution": edop.attribution(results)}
 
 
 @require_GET
@@ -250,8 +252,8 @@ def atlas_record_environment(request, pk):
     refused = _edops_budget(request, plan)
     if refused is not None:
         return refused
-    results = edop.run_requests(plan["requests"])
-    out = _environment_payload(plan, results, members)
+    results, profiles = edop.run_with_profiles(plan["requests"])
+    out = _environment_payload(plan, results, members, profiles)
     out.update({"public": True, "place_id": place.pk, "unresolved": group.get("unresolved", 0),
                 "truncated": bool(group.get("truncated")),
                 "elapsed_ms": int((time.monotonic() - t0) * 1000)})
@@ -354,8 +356,8 @@ def atlas_locus_environment(request):
     refused = _edops_budget(request, plan)
     if refused is not None:
         return refused
-    results = edop.run_requests(plan["requests"])
-    out = _environment_payload(plan, results, members)
+    results, profiles = edop.run_with_profiles(plan["requests"])
+    out = _environment_payload(plan, results, members, profiles)
     out["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
     return JsonResponse(out)
 

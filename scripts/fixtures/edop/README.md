@@ -31,3 +31,15 @@ ruling "basin level 8 for single points":
 
 Its key structure is identical to the level-6 response (compared recursively); it differs
 in values only (`meta.scope.basin_level` 8, basin `id` 53398, `up_area` 10797.4). 0.72 s.
+
+## v1 alpha (place#376)
+
+Recorded **2026-12-05** with `curl` from `https://edopsv1a.computingplace.org`, London unless said.
+
+| File | HTTP | Request |
+|---|---|---|
+| `v1a_profile_london_L8.json` | 200 | `GET /api/profile?lat=51.5074&lon=-0.1278&level=8` |
+| `v1a_basin_london_ABCDET_1600-1700_L8.json` | 200 | `GET /api/signature?scope=basin&…&level=8&bands=ABCDET&from_year=1600&to_year=1700`, with `geom_geojson` removed |
+| `v1a_404_no_basin.json` | 404 | `GET /api/signature?scope=basin&lat=0&lon=-30&level=8` |
+
+EDOPS's own contribution is CC BY-NC 4.0; each source keeps the licence named in `sources`.

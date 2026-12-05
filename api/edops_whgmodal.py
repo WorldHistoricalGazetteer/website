@@ -1,5 +1,9 @@
 """Adapter: an EDOPS ``/api/signature`` result -> the PROVISIONAL ``whgmodal`` payload.
 
+EDOPS v1 alpha (place#376): there is no ``/whgmodal``. With ``settings.EDOP_PROFILE`` on,
+``profile`` is EDOPS's own ``/api/profile`` answer; without it (the live 0.4 service) it is
+the placeholder described below. The rest of this docstring predates v1.
+
 Prototype (beta only). Karl Grossner's ``/whgmodal`` endpoint does not exist yet and
 its payload is not agreed, so this module defines the shape WHG proposes
 (``developer/edops-whgmodal-payload-proposal.md``) and builds it from what the live
@@ -67,7 +71,7 @@ def _land_use_block(t: dict) -> Optional[dict]:
     keep = ("cropland_km2", "grazing_km2", "pasture_km2", "rangeland_km2")
     return {"epochs": [{"year": e["year_ce"], **{k: e.get(k) for k in keep}} for e in epochs],
             "basin_area_km2": epochs[0].get("basin_area_km2"), "unit": "km2", "reconstructed": True,
-            "scale": "basin", "source": "HYDE 3.4", "caveats": [hyde["_note"]] if hyde.get("_note") else []}
+            "scale": "basin", "source": "HYDE 3.5", "caveats": [hyde["_note"]] if hyde.get("_note") else []}
 
 
 def _events_block(t: dict) -> Optional[dict]:
@@ -130,10 +134,44 @@ def _placeholder_sections(v: dict, summary: dict, scope_type: str) -> list:
     return secs
 
 
+# Drought atlases (v1, Band T): separate series with their own indices, never pooled with LMR.
+_DROUGHT = (("geda_scpdsi", "scpdsi", "geda", "Great Eurasian Drought Atlas", "scPDSI z-score; below 0 is drier"),
+            ("lbda_pmdi", "pmdi", "lbda_v3", "Living Blended Drought Atlas (contiguous US)", "PMDI; below 0 is drier"))
+
+
+def _drought_block(t: Optional[dict]) -> list:
+    out = []
+    for key, value_key, ident, name, unit in _DROUGHT:
+        g = (t or {}).get(key)
+        if not isinstance(g, dict) or g.get("status") != "ok":
+            continue
+        pts = [p for p in (g.get("series") or []) if isinstance(p, dict) and p.get("year") is not None]
+        if not pts:
+            continue
+        out.append({"id": ident, "source": name, "unit": unit, "years": [p["year"] for p in pts],
+                    "values": [p.get(value_key) for p in pts], "scale": "basin", "n_cells": g.get("n_cells"),
+                    "caveats": [g["caveat"]] if g.get("caveat") else []})
+    return out
+
+
+def _listed_sources(block: dict) -> list:
+    """EDOPS v1's own ``sources`` block: what was used and what did not apply, with licences."""
+    out = []
+    for group, status in (("used", "ok"), ("not_applied", "not_applied")):
+        for s in block.get(group) or []:
+            if isinstance(s, dict) and s.get("name"):
+                out.append({"id": s.get("id"), "name": s["name"], "status": status, "reason": s.get("reason"),
+                            "version": s.get("version"), "citation": s.get("citation"),
+                            "licence": s.get("licence")})
+    return out
+
+
 def _sources_block(summary: dict, t: Optional[dict]) -> list:
+    # 0.4 has no ``sources`` block. Its temporal sources are only listed when Band T was asked.
     out = [{"id": k, "name": name, "status": "ok", "reason": None}
            for k, name in (summary.get("data_sources") or {}).items()
-           if k not in ("temporal_climate", "volcanic", "land_use_temporal")]
+           if k not in ("temporal_climate", "volcanic", "land_use_temporal",
+                        "temporal_drought", "temporal_drought_conus")]
     if t is not None:
         ok = t.get("_status") == "ok"
         lmr_ok = ok and t.get("lmr_status") == "available"
@@ -144,7 +182,7 @@ def _sources_block(summary: dict, t: Optional[dict]) -> list:
         out.append({"id": "volcanic", "name": ds.get("volcanic") or "eVolv2k v4",
                     "status": "ok" if ok and t.get("volcanic_event_count") is not None else "unavailable",
                     "reason": None if ok else (t.get("_status") or "not returned")})
-        out.append({"id": "land_use_temporal", "name": ds.get("land_use_temporal") or "HYDE 3.4",
+        out.append({"id": "land_use_temporal", "name": ds.get("land_use_temporal") or "HYDE 3.5",
                     "status": "ok" if ok and (t.get("hyde_land_use") or {}).get("epochs") else "unavailable",
                     "reason": None if ok and (t.get("hyde_land_use") or {}).get("epochs") else "no epochs returned"})
     return out
@@ -175,18 +213,67 @@ def from_signature_result(result: dict) -> dict:
     if scope_type == "basin":
         v = edop._basin_values(raw)
         base["series"] = {"monthly": _monthly_block(v), "timeline": _series_block(t_raw),
-                          "land_use": _land_use_block(t_raw), "volcanic": _events_block(t_raw)}
+                          "land_use": _land_use_block(t_raw), "volcanic": _events_block(t_raw),
+                          "drought": _drought_block(t_raw if isinstance(t_raw, dict) else None)}
     else:
         v = {}
-    base["sources"] = _sources_block(summary, t_raw if isinstance(t_raw, dict) else None)
+    if isinstance(raw.get("sources"), dict):
+        base["sources"] = _listed_sources(raw["sources"])
+        base["licence"] = edop.V1_LICENCE
+    else:
+        base["sources"] = _sources_block(summary, t_raw if isinstance(t_raw, dict) else None)
     base["profile"] = {"generated_text": True, "generated_by": "whg-adapter-placeholder",
                        "level": unit.get("level"), "note": PLACEHOLDER_PROSE_NOTE,
                        "sections": _placeholder_sections(v, summary, scope_type)}
     return base
 
 
-def fetch_whgmodal(result: dict) -> dict:
-    """THE ONE-FUNCTION SWAP. Today: adapt the ``/api/signature`` result already fetched.
-    Later: call EDOPS ``/whgmodal`` with the same request parameters (``result["request"]``),
-    cache it like ``fetch_signature`` does, and return its JSON unchanged."""
-    return from_signature_result(result)
+# EDOPS's section ``scope`` -> the modal's ``scale`` label.
+_SCALE = {"point": "place", "basin": "basin", "neighbours": "neighbours", "note": "note"}
+
+
+def _safe_runs(runs) -> list:
+    """The section's text in pieces; a link is kept only when it is https."""
+    out = []
+    for r in runs or []:
+        if isinstance(r, dict) and isinstance(r.get("t"), str):
+            href = r.get("href")
+            keep = isinstance(href, str) and href.startswith("https://")
+            out.append({"t": r["t"], "href": href} if keep else {"t": r["t"]})
+    return out
+
+
+def edops_profile(result: dict) -> dict:
+    """The modal's ``profile`` from one ``edop_client.fetch_profile`` result (any status)."""
+    base = {"generated_text": True, "generated_by": "edops-rules", "status": result.get("status"),
+            "reason": result.get("reason"), "sections": [], "note": None}
+    raw = result.get("raw")
+    if result.get("status") != edop.STATUS_OK or not isinstance(raw, dict):
+        return base
+    sections = [{"id": s.get("id"), "title": s.get("title"), "scale": _SCALE.get(s.get("scope"), "basin"),
+                 "text": s.get("text") or "", "runs": _safe_runs(s.get("runs")), "caveats": []}
+                for s in raw.get("sections") or [] if isinstance(s, dict)]
+    links = raw.get("links") if isinstance(raw.get("links"), dict) else {}
+    wiki = links.get("wikipedia")
+    return {**base, "generated_by": raw.get("generated_by") or "edops-rules", "sections": sections,
+            "level": raw.get("level_served"), "level_requested": raw.get("level_requested"),
+            "note": raw.get("level_note"), "point_moved": bool(raw.get("point_moved")),
+            "citation": raw.get("citation"), "template_version": raw.get("template_version"),
+            "wikipedia": wiki if isinstance(wiki, str) and wiki.startswith("https://") else None,
+            "sources": _listed_sources(raw.get("sources") or {})}
+
+
+def fetch_whgmodal(result: dict, profile_result: Optional[dict] = None) -> dict:
+    """The modal payload for one signature result and, with profiles on, its profile result.
+    EDOPS's own profile replaces the placeholder; an area has none (profiles describe a
+    point), and a failed profile says so rather than showing the placeholder as theirs."""
+    out = from_signature_result(result)
+    if not edop.profile_enabled() or out["profile"] is None:
+        return out
+    if profile_result is None:
+        out["profile"] = {"generated_text": False, "generated_by": "edops-rules", "status": "not_offered",
+                          "reason": None, "sections": [], "note": None}
+        return out
+    out["profile"] = edops_profile(profile_result)
+    out["licence"] = edop.V1_LICENCE
+    return out

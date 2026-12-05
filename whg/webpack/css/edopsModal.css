@@ -20,6 +20,9 @@
 .em-scale[data-scale="basin"], .em-scale[data-scale="area"] { background: #eef6ee; color: #2f6b34; border-color: #bfdcc1; }
 .em-caveats { font-size: .84rem; color: #6a4b00; padding-left: 1.1rem; margin-bottom: .35rem; }
 .em-sources { margin: .5rem 0; font-size: .88rem; }
+.em-source-detail { font-size: .78rem; color: #555; }
+.em-scale[data-scale="neighbours"] { background: #f3eef8; color: #5a3f86; border-color: #d3c4e8; }
+.em-licence { margin: .5rem 0 0; color: #444; }
 .em-cite { margin: .5rem 0 0; color: #444; }
 
 .em-charts { display: grid; gap: 1rem; }

@@ -60,6 +60,7 @@
   "upstream_area_km2": 10797
  },
  "series": {
+  "drought": [],
   "land_use": {
    "basin_area_km2": 1667.5,
    "caveats": [
@@ -83,7 +84,7 @@
    ],
    "reconstructed": true,
    "scale": "basin",
-   "source": "HYDE 3.4",
+   "source": "HYDE 3.5",
    "unit": "km2"
   },
   "monthly": {

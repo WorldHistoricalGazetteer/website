@@ -29,7 +29,7 @@ What this module promises its callers:
   capped at ``MAX_RETRIES``; only ``unavailable`` is retried.
 * **Cached on the request.** The key is a hash of the exact query parameters (and the
   base URL and this module's ``CACHE_VERSION``). Signature data is slow-changing
-  (BasinATLAS v1.0, LMR v2.1, HYDE 3.4, eVolv2k v4 are static releases), so ``ok`` and
+  (BasinATLAS v1.0, LMR v2.1, HYDE 3.5, eVolv2k v4 are static releases), so ``ok`` and
   ``no_basin`` are kept ``CACHE_TTL`` (30 days). ``unavailable`` is cached
   ``FAILURE_TTL`` (30 s), only so a down service costs one timeout per half-minute rather
   than one per page view; it is cached AS unavailable and comes back labelled ``cached``.
@@ -43,6 +43,12 @@ Scope choice (SG, delegated 2026-10-21; see ``plan_concordance`` / ``plan_locus`
 ``basin`` for a single point; ``area`` over the hull of the aggregated members' geometries
 for a multi-member concordance; for a locus, per-member ``basin``, or one ``area`` only
 when the cluster is spatially tight (``LOCUS_TIGHT_KM``).
+
+EDOPS v1 alpha (place#376; dev only, see ``whg/settings.py``): ``GET /api/profile`` is
+asked beside each basin signature when ``settings.EDOP_PROFILE`` is on. It takes a point
+and a level, and WHG sends no ``name``. A level-8 request is answered with the level-6
+parent basin's profile, which says so. v1 answers also carry a ``sources`` block (used /
+not_applied, with licences). The live 0.4 service has neither, and both are supported.
 
 Tests use a fake ``transport`` and the recorded fixtures; nothing here is called live
 from the test suite.
@@ -68,6 +74,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_BASE_URL = "https://computingplace.org"
 SIGNATURE_PATH = "/api/signature"
+PROFILE_PATH = "/api/profile"
 DOCS_URL = "https://computingplace.org/docs/api/"
 CODEBOOK_URL = "https://computingplace.org/docs/codebook/"
 HOME_URL = "https://computingplace.org/"
@@ -96,13 +103,14 @@ CONNECT_TIMEOUT = 2.0
 # Read timeouts by scope. Seen 2026-10-21: basin 0.5-0.7 s; area over a 0.8 x 0.4 degree box
 # 2.2 s. About 8x / 5x headroom, and short enough that the async section gives up well
 # inside the page's own fetch timeout.
-READ_TIMEOUT = {"basin": 5.0, "area": 12.0}
+READ_TIMEOUT = {"basin": 5.0, "area": 12.0, "profile": 5.0}
 MAX_RETRIES = 2
 RETRY_BACKOFF_S = 0.5
 
-CACHE_VERSION = 2                     # 2: Band T per-year series are kept (chart modal)
+CACHE_VERSION = 3                     # 2: Band T per-year series are kept; 3: v1 "no basin" body
 CACHE_TTL = 30 * 24 * 3600            # ok and no_basin: slow-changing source data
 FAILURE_TTL = 30                      # unavailable: just enough to stop a stampede
+ALPHA_TTL = 6 * 3600                  # any answer while profiles are on (an alpha: its text changes)
 
 STATUS_OK = "ok"
 STATUS_NO_BASIN = "no_basin"
@@ -111,7 +119,13 @@ STATUS_REJECTED = "rejected"
 STATUS_DISABLED = "disabled"
 _CACHEABLE = {STATUS_OK: CACHE_TTL, STATUS_NO_BASIN: CACHE_TTL, STATUS_UNAVAILABLE: FAILURE_TTL}
 
-NO_BASIN_DETAIL = "No basin covers this point"
+NO_BASIN_DETAIL = "No basin covers this point"      # the 0.4 service's 404
+NO_BASIN_REASON = "no_basin_nearby"                  # v1's 404 ``reason``
+
+# EDOPS's own statement of its v1 licensing (Karl Grossner, 2026-12-05), shown with v1 values.
+V1_LICENCE = ("EDOPS's own contribution (derived values, profile text, response structure) is "
+              "CC BY-NC 4.0 (non-commercial). Values derived from Open Database License sources are "
+              "available under ODbL 1.0. Every other source keeps its own licence.")
 
 # ---- scope choice -----------------------------------------------------------
 
@@ -152,6 +166,11 @@ def _setting(name, default):
 def enabled() -> bool:
     """The off-switch: ``settings.EDOP_ENABLED`` (default True)."""
     return bool(_setting("EDOP_ENABLED", True))
+
+
+def profile_enabled() -> bool:
+    """``settings.EDOP_PROFILE`` (default False): the service has ``/api/profile``."""
+    return bool(_setting("EDOP_PROFILE", False))
 
 
 def base_url() -> str:
@@ -210,8 +229,16 @@ def area_request(geom_wkt: str, year: Optional[int] = None) -> dict:
     return params
 
 
-def cache_key(params: dict) -> str:
-    canon = json.dumps({"u": base_url(), "p": params}, sort_keys=True, separators=(",", ":"))
+def profile_request(lon: float, lat: float, level: int = BASIN_LEVEL) -> dict:
+    """Query parameters for ``/api/profile``. No ``name``: WHG sends EDOPS none."""
+    return {"lat": round(float(lat), 6), "lon": round(float(lon), 6), "level": level}
+
+
+def cache_key(params: dict, path: str = SIGNATURE_PATH) -> str:
+    body = {"u": base_url(), "p": params}
+    if path != SIGNATURE_PATH:
+        body["path"] = path
+    canon = json.dumps(body, sort_keys=True, separators=(",", ":"))
     return f"edop:v{CACHE_VERSION}:" + hashlib.sha256(canon.encode("utf-8")).hexdigest()
 
 
@@ -276,6 +303,8 @@ def _classify(code: int, text: str, scope: str) -> dict:
         return {"status": STATUS_OK, "reason": None, "raw": _trim(body, scope)}
     if code == 404 and _detail_text(body).strip().rstrip(".") == NO_BASIN_DETAIL:
         return {"status": STATUS_NO_BASIN, "reason": NO_BASIN_DETAIL}
+    if code == 404 and isinstance(body, dict) and body.get("reason") == NO_BASIN_REASON:
+        return {"status": STATUS_NO_BASIN, "reason": _detail_text(body)[:300] or NO_BASIN_DETAIL}
     if code in (400, 422):
         return {"status": STATUS_REJECTED, "reason": f"HTTP {code}: {_detail_text(body)[:300]}"}
     raise _Unavailable(f"HTTP {code}")
@@ -288,11 +317,20 @@ def fetch_signature(params: dict, *, transport: Optional[Transport] = None, retr
 
     ``retries`` (default 0, capped at MAX_RETRIES) applies to ``unavailable`` only, and
     must stay 0 on any path a person is waiting on."""
-    scope = params.get("scope")
+    return _fetch(SIGNATURE_PATH, params.get("scope"), params, transport, retries, use_cache)
+
+
+def fetch_profile(params: dict, *, transport: Optional[Transport] = None, use_cache: bool = True) -> dict:
+    """Ask EDOPS for one point's profile. Same result shape and statuses as
+    ``fetch_signature``, with ``scope`` "profile". Never retried."""
+    return _fetch(PROFILE_PATH, "profile", params, transport, 0, use_cache)
+
+
+def _fetch(path: str, scope: str, params: dict, transport, retries: int, use_cache: bool) -> dict:
     base = {"scope": scope, "request": dict(params), "cached": False, "elapsed_ms": 0}
     if not enabled():
         return {**base, "status": STATUS_DISABLED, "reason": "EDOP_ENABLED is off"}
-    key = cache_key(params)
+    key = cache_key(params, path)
     if use_cache:
         try:
             hit = _cache().get(key)
@@ -303,7 +341,7 @@ def fetch_signature(params: dict, *, transport: Optional[Transport] = None, retr
 
     transport = transport or _requests_transport
     timeout = (CONNECT_TIMEOUT, READ_TIMEOUT.get(scope, READ_TIMEOUT["basin"]))
-    url = base_url() + SIGNATURE_PATH
+    url = base_url() + path
     attempts = 1 + max(0, min(int(retries or 0), MAX_RETRIES))
     t0 = time.monotonic()
     result = None
@@ -322,6 +360,8 @@ def fetch_signature(params: dict, *, transport: Optional[Transport] = None, retr
     logger.info("EDOPS %s -> %s in %d ms%s", scope, result["status"], elapsed,
                 f" ({result['reason']})" if result.get("reason") else "")
     ttl = _CACHEABLE.get(result["status"])
+    if ttl and profile_enabled():
+        ttl = min(ttl, ALPHA_TTL)
     if use_cache and ttl:
         try:
             _cache().set(key, result, ttl)
@@ -343,7 +383,7 @@ BAND_INFO = {
     "D": ("Anthropocene (present-day)", "Present-day human presence only: not evidence about the past."),
     "E": ("Coastality", "How the basin drains to the sea."),
     "T": ("Temporal", "The years used: reconstructed climate anomalies (LMR v2.1), volcanic events (eVolv2k v4) and "
-                      "land use (HYDE 3.4)."),
+                      "land use (HYDE 3.5)."),
 }
 
 # (key, label, unit) per band, in display order. Keys as the basin response names them.
@@ -815,6 +855,33 @@ def plan_locus(members: list) -> dict:
             "years_each": yblocks,
             "not_looked_up": [m["key"] for m in located[LOCUS_MAX_MEMBER_SIGNATURES:]],
             "no_location": [m["key"] for m in members if not valid_point(m.get("repr_point"))]}
+
+
+def profile_requests(requests_: list) -> list:
+    """One profile request per signature request, None where there is none to make: profiles
+    are off, or the signature is of an area (EDOPS profiles describe a point)."""
+    on = profile_enabled()
+    return [profile_request(r["lon"], r["lat"], r["level"]) if on and r.get("scope") == "basin" else None
+            for r in requests_]
+
+
+def run_with_profiles(requests_: list, *, transport: Optional[Transport] = None) -> tuple[list, list]:
+    """``(signature results, profile results or None)``, all asked in parallel."""
+    wanted = profile_requests(requests_)
+    asks = [(fetch_signature, p) for p in requests_] + [(fetch_profile, p) for p in wanted if p]
+    if not asks:
+        return [], []
+    with ThreadPoolExecutor(max_workers=max(1, min(2 * LOCUS_WORKERS, len(asks)))) as pool:
+        done = list(pool.map(lambda a: a[0](a[1], transport=transport), asks))
+    rest = iter(done[len(requests_):])
+    return done[:len(requests_)], [next(rest) if p else None for p in wanted]
+
+
+def attribution(results: list) -> dict:
+    """``ATTRIBUTION``, with the licence statement when any answer is a v1 one."""
+    if any(isinstance((r or {}).get("raw"), dict) and isinstance(r["raw"].get("sources"), dict) for r in results):
+        return {**ATTRIBUTION, "licence": V1_LICENCE}
+    return ATTRIBUTION
 
 
 def run_requests(requests_: list, *, transport: Optional[Transport] = None, workers: int = LOCUS_WORKERS) -> list:

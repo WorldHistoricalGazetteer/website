@@ -69,7 +69,9 @@ function monthly(kind, values, { id, title, unit, source, period }) {
 }
 
 /** Per-year line (anomaly) with zero line, optional volcanic-event ticks. */
-function timeline(years, values, { id, title, unit, events, caveats, source }) {
+const GRID_CELL_SCALE = 'Scale: one 2°×2° climate-model grid cell, not the place.';
+
+function timeline(years, values, { id, title, unit, events, caveats, source, scale = GRID_CELL_SCALE, kind = 'Reconstructed</em>, not observed' }) {
     const n = ++seq;
     const pts = years.map((yr, i) => [yr, values[i]]).filter((p) => p[1] != null);
     const x = scaleLinear().domain(extent(years)).range([M.l, W - M.r]);
@@ -85,7 +87,7 @@ function timeline(years, values, { id, title, unit, events, caveats, source }) {
         id, title, desc, head: ['Year (CE)', unit],
         rows: pts.map((p) => [p[0], fmt(p[1])]),
         svg: frame(n, title, desc, axisY(y, unit) + zero + ev + `<path class="ec-line ec-s1" d="${ln(pts)}"/>` + xAxis),
-        caption: `<span class="ec-scale">Scale: one ${esc('2°×2°')} climate-model grid cell, not the place.</span> <em>Reconstructed</em>, not observed; ${esc(source)}.${(events || []).length ? ' Dashed verticals: volcanic events.' : ''}`,
+        caption: `<span class="ec-scale">${esc(scale)}</span> <em>${kind}; ${esc(source)}.${(events || []).length ? ' Dashed verticals: volcanic events.' : ''}`,
         caveats,
     });
 }
@@ -131,6 +133,13 @@ export function renderCharts(series) {
             if (t[k]) out.push(timeline(t.years, t[k], { id, title, unit, events, caveats: t.caveats, source: t.source }));
         });
     }
+    // Each drought atlas is its own chart, with its own index: they are not comparable.
+    (series.drought || []).forEach((d) => {
+        out.push(timeline(d.years, d.values, {
+            id: `drought_${d.id}`, title: d.source, unit: d.unit, events, caveats: d.caveats, source: 'drought atlas',
+            scale: 'Scale: basin, from half-degree cells.', kind: 'Reconstructed or observed (see the note below)</em>',
+        }));
+    });
     if (series.land_use && series.land_use.epochs && series.land_use.epochs.length) out.push(landUse(series.land_use));
     return { html: out.join(''), count: out.length };
 }

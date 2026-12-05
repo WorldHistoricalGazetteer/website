@@ -13,6 +13,8 @@ the same checks with the page's bundle blocked and requires them to fail.
 import json
 from unittest.mock import patch
 
+from django.test import override_settings
+
 from api.tests_edop_client import AREA, BASIN_T8, FakeTransport
 from places import tests_enrichment_browser as base
 
@@ -142,6 +144,40 @@ class EdopsModalBrowserTests(base.EnrichmentBrowserTests):
         self.assertGreaterEqual(len(d["ticks"]), 2)
         self.assertTrue(all(t.isdigit() for t in d["ticks"]), d["ticks"])
 
+    def test_v1_profile_licence_and_drought_chart(self):
+        """place#376. Presence first (sections, links, citation); then what v1 must say."""
+        from api.tests_edops_v1 import PROFILE, SIG, ByPath
+        page = self.new_page()
+        with override_settings(EDOP_PROFILE=True, EDOP_BASE_URL="https://edopsv1a.computingplace.org"), \
+                patch("api.edop_client._requests_transport", side_effect=ByPath(SIG, PROFILE)), \
+                patch("api.crc_client.crc_fetch_places", side_effect=fake_fetch):
+            page.goto(f"{self.live_server_url}/atlas/place/{self.Lonely.pk}/#record_environment")
+            self.wait_for(page, "window.__whgEnrichment && window.__whgEnrichment.gloss === 'ready'", 30000)
+            _idle, ok = self.show_environment(page)
+            self.wait_for(page, "!!document.querySelector('.enr-env-modal.show [data-pane=profile] .em-section')", 10000)
+            prof = page.evaluate("""() => { const p = document.querySelector('.enr-env-modal [data-pane="profile"]');
+                p.querySelectorAll('details').forEach(d => { d.open = true; });
+                return {hidden: p.hidden, text: p.innerText, sections: p.querySelectorAll('.em-section').length,
+                        links: Array.from(p.querySelectorAll('.em-section a')).map(a => a.href)}; }""")
+            self.shot(page, "edops_v1_profile", ".enr-env-modal .modal-content")
+            page.click(".enr-env-modal [data-tab='signature']", timeout=5000)
+            signature = page.evaluate("""() => document.querySelector('.enr-env-modal [data-pane="signature"]').innerText""")
+            page.click(".enr-env-modal [data-tab='charts']", timeout=5000)
+            charts = page.evaluate("""() => Array.from(document.querySelectorAll('.enr-env-modal figure')).map(f => f.dataset.chart)""")
+            self.shot(page, "edops_v1_charts", ".enr-env-modal .modal-content")
+        self.assertTrue(ok)
+        self.assertFalse(prof["hidden"])                                   # real prose: Profile is the first tab
+        self.assertEqual(prof["sections"], 7)
+        self.assertTrue(prof["links"] and all(h.startswith("https://") for h in prof["links"]))
+        for wanted in ("level 6 basin", "level 8", "Cite as", "CC BY-NC 4.0", "Linke et al.", "not applied"):
+            self.assertIn(wanted, prof["text"])
+        self.assertNotIn("placeholder", prof["text"].lower())
+        self.assertIn("Licence:", signature)
+        self.assertIn("drought_geda", charts)
+        self.assertIn("timeline_pdsi", charts)
+        self.assertEqual(self.external, [])
+        self.assertEqual(self.errors, [])
+
     def test_edops_modal_harness_can_fail(self):
         page = self.new_page(block="/atlas_record.bundle.")
         with patch("api.edop_client._requests_transport", side_effect=FakeTransport(BASIN_T8)), \
@@ -154,5 +190,6 @@ class EdopsModalBrowserTests(base.EnrichmentBrowserTests):
 for _name in dir(base.EnrichmentBrowserTests):
     if _name.startswith("test"):
         setattr(EdopsModalBrowserTests, _name, None)
-for _name in ("test_modal_tabs_and_charts", "test_area_scope_has_no_charts_and_says_why", "test_three_year_timeline_has_whole_year_ticks", "test_edops_modal_harness_can_fail"):
+for _name in ("test_modal_tabs_and_charts", "test_area_scope_has_no_charts_and_says_why", "test_three_year_timeline_has_whole_year_ticks", "test_v1_profile_licence_and_drought_chart",
+              "test_edops_modal_harness_can_fail"):
     setattr(EdopsModalBrowserTests, _name, EdopsModalBrowserTests.__dict__[_name])

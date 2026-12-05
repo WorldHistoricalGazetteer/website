@@ -12,7 +12,8 @@
 import '../css/edopsModal.css';
 import { renderCharts, esc } from './edopsCharts.js';
 
-const SCALE_LABEL = { place: 'This place', basin: 'Whole basin', area: 'Whole area', grid_cell: 'Climate grid cell', global: 'Global' };
+const SCALE_LABEL = { place: 'This place', basin: 'Whole basin', area: 'Whole area', grid_cell: 'Climate grid cell', global: 'Global',
+    neighbours: 'Neighbouring basins', note: 'Note' };
 const TABS = [['profile', 'Profile'], ['signature', 'Signature'], ['charts', 'Charts']];
 
 export function hasWhgmodal(data) {
@@ -40,11 +41,61 @@ function scopeLine(w) {
     return '';
 }
 
-export function profileHTML(w, statusSentence) {
+const safeLink = (href, label) => `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
+
+function sectionText(s) {
+    if (!(s.runs || []).length) return esc(s.text);
+    return s.runs.map((r) => (r.href && r.href.startsWith('https://') ? safeLink(r.href, r.t) : esc(r.t))).join('');
+}
+
+function sourceItem(s) {
+    const detail = [s.version && `version ${s.version}`, s.citation, s.licence && `licence: ${s.licence}`]
+        .filter(Boolean).map(esc).join('; ');
+    const state = s.status === 'ok' ? '' : ` <em>(${esc(String(s.status).replace('_', ' '))}${s.reason ? `: ${esc(String(s.reason).replace('_', ' '))}` : ''})</em>`;
+    return `<li data-status="${esc(s.status)}">${esc(s.name)}${state}${detail ? `<div class="em-source-detail">${detail}</div>` : ''}</li>`;
+}
+
+function sourcesHTML(list, title) {
+    if (!(list || []).length) return '';
+    return `<details class="em-sources"><summary>${esc(title)}</summary><ul>${list.map(sourceItem).join('')}</ul></details>`;
+}
+
+const licenceHTML = (w) => (w.licence ? `<p class="em-licence small"><strong>Licence:</strong> ${esc(w.licence)}</p>` : '');
+
+/** EDOPS's own profile (/api/profile), or why there is none. */
+function edopsProfileHTML(w, p, statusSentence, shared) {
+    if (p.status !== 'ok') {
+        const why = p.status === 'not_offered'
+            ? 'EDOPS writes a profile for a point, not for an area. The Signature tab has the values for this area.'
+            : statusSentence(p.status, p.reason);
+        return `<p class="em-status" data-status="${esc(p.status)}">${esc(why)}</p>${licenceHTML(w)}`;
+    }
+    const notes = [];
+    if (p.level_requested && p.level && p.level !== p.level_requested) {
+        notes.push(`This text describes the larger level ${p.level} basin around the place. The Signature and Charts tabs describe the level ${p.level_requested} basin inside it, so figures differ.`);
+    }
+    if (p.point_moved) notes.push('The location is just off the coast, so EDOPS used the nearest basin.');
+    if (shared > 1) notes.push('This text was written for the location of the first of these records.');
+    const secs = (p.sections || []).map((s) => `<section class="em-section" data-scale="${esc(s.scale)}">`
+        + `<h4 class="em-h">${esc(s.title)}${s.scale === 'note' ? '' : ` ${scaleBadge(s.scale)}`}</h4><p>${sectionText(s)}</p></section>`).join('');
+    return '<div class="em-meta"><span class="em-generated">Generated text</span>'
+        + `<span class="em-scope">BasinATLAS level ${esc(p.level)}</span></div>`
+        + '<p class="em-note small">Written by EDOPS from data by rules, not by a person and not by a language model.</p>'
+        + notes.map((n) => `<p class="em-note small em-level-note">${esc(n)}</p>`).join('')
+        + secs
+        + (p.wikipedia ? `<p class="small">${safeLink(p.wikipedia, 'About this ecoregion on Wikipedia')}</p>` : '')
+        + sourcesHTML(p.sources, 'Sources and licences of this text')
+        + sourcesHTML(w.sources, 'Sources and licences of the signature and charts')
+        + (p.citation ? `<p class="em-cite small"><strong>Cite as:</strong> <span class="em-cite-text">${esc(p.citation.replace(/\.\s*$/, ''))}</span>; displayed by the World Historical Gazetteer.</p>` : '')
+        + licenceHTML(w);
+}
+
+export function profileHTML(w, statusSentence, shared = 1) {
     if (!w || w.status !== 'ok' || !w.profile) {
         return `<p class="em-status" data-status="${esc(w && w.status)}">${esc(statusSentence(w && w.status, w && w.reason))}</p>`;
     }
     const p = w.profile;
+    if (p.generated_by === 'edops-rules') return edopsProfileHTML(w, p, statusSentence, shared);
     const placeholder = p.generated_by === 'whg-adapter-placeholder';
     const head = `<div class="em-meta"><span class="em-generated">Generated text</span>`
         + `${placeholder ? ' <span class="em-placeholder">placeholder</span>' : ''}`
@@ -56,11 +107,11 @@ export function profileHTML(w, statusSentence) {
         + `<h4 class="em-h">${esc(s.title)} ${scaleBadge(s.scale)}</h4><p>${esc(s.text)}</p>`
         + ((s.caveats || []).length ? `<ul class="em-caveats">${s.caveats.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : '')
         + '</section>').join('') || '<p class="text-muted">No profile text for this location.</p>';
-    const src = (w.sources || []).map((s) => `<li data-status="${esc(s.status)}">${esc(s.name)}${s.status === 'ok' ? '' : ` <em>(${esc(s.status)}${s.reason ? `: ${esc(s.reason)}` : ''})</em>`}</li>`).join('');
     const cav = (w.caveats || []).map((c) => `<li>${esc(c)}</li>`).join('');
     return `${head}${secs}${cav ? `<ul class="em-caveats">${cav}</ul>` : ''}`
-        + `<details class="em-sources"><summary>Sources that answered</summary><ul>${src}</ul></details>`
-        + `<p class="em-cite small"><strong>Cite as:</strong> <span class="em-cite-text">${esc(citation(w))}</span></p>`;
+        + sourcesHTML(w.sources, 'Sources that answered')
+        + `<p class="em-cite small"><strong>Cite as:</strong> <span class="em-cite-text">${esc(citation(w))}</span></p>`
+        + licenceHTML(w);
 }
 
 export function chartsHTML(w, statusSentence) {
@@ -80,7 +131,8 @@ export function chartsHTML(w, statusSentence) {
  */
 export function renderEdopsTabs(body, data, { renderSignature, statusSentence, state = {} }) {
     const sigs = (data.signatures || []).filter((s) => s.whgmodal);
-    const placeholder = sigs.every((s) => !s.whgmodal.profile || s.whgmodal.profile.generated_by === 'whg-adapter-placeholder');
+    const placeholder = sigs.every((s) => !s.whgmodal.profile || !(s.whgmodal.profile.sections || []).length
+        || s.whgmodal.profile.generated_by === 'whg-adapter-placeholder');
     // Until EDOPS's own prose exists the Signature tab is the substantive one.
     let active = placeholder ? 'signature' : 'profile';
     const uid = `em${Math.random().toString(36).slice(2, 8)}`;
@@ -97,7 +149,7 @@ export function renderEdopsTabs(body, data, { renderSignature, statusSentence, s
     let current = 0;
     function paintSelected() {
         const w = sigs[current].whgmodal;
-        pane('profile').innerHTML = profileHTML(w, statusSentence);
+        pane('profile').innerHTML = profileHTML(w, statusSentence, (sigs[current].members || []).length);
         pane('charts').innerHTML = chartsHTML(w, statusSentence);
     }
     renderSignature(pane('signature'), data);

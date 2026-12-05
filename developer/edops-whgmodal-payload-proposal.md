@@ -1,5 +1,9 @@
 # Proposed payload for EDOPS `/whgmodal` (provisional, from WHG)
 
+**Superseded 2026-12-05 (place#376):** EDOPS built no `/whgmodal`. Its v1 alpha has
+`GET /api/profile` beside `/api/signature`, and WHG assembles the modal from the two
+(`api/edops_whgmodal.py`). The text below is kept as a record of the proposal.
+
 Status: **a proposal for discussion, not an agreement.** WHG has built a prototype modal
 (visible to beta testers, and on the public Record page once WHG's v4 release switch is on) against this shape, filled today by adapting `/api/signature` responses
 (`api/edops_whgmodal.py`). If your endpoint's shape differs, only that one adapter
