@@ -127,6 +127,20 @@ class ReviewBrowserTests(LocusBrowserTests):
         self.assertIn("shared identifier", warn)
         self.assertIn("osm:r1", warn)
         self.assertEqual(page.locator(".locus-left-out").count(), 0)
+        # One numbered disc per member, numbered as the rows are, none hiding another
+        # (gn:1 and wd:Q64 are a few hundred metres apart).
+        discs = _poll(page, "(() => { const d = Array.from(document.querySelectorAll('#locus_map .locus-disc'));"
+                            " return d.length === 3 && d.map(e => { const r = e.getBoundingClientRect();"
+                            " return {n: e.textContent, pid: e.dataset.pid, x: r.x, y: r.y}; }); })()", 30)
+        self.assertTrue(discs, "the three discs never appeared")
+        rows = page.evaluate("Array.from(document.querySelectorAll('#locus_result li[data-member]'))"
+                             ".map(li => [li.querySelector('.locus-num').textContent, li.dataset.member])")
+        self.assertEqual(sorted([d["n"], d["pid"]] for d in discs), sorted(rows))
+        for i, a in enumerate(discs):
+            for b in discs[i + 1:]:
+                self.assertGreaterEqual(max(abs(a["x"] - b["x"]), abs(a["y"] - b["y"])), 20, discs)
+        page.hover("#locus_result li[data-member='wd:Q99']")
+        self.assertEqual(page.evaluate("Array.from(document.querySelectorAll('.locus-disc.is-active')).map(e => e.dataset.pid)"), ["wd:Q99"])
         page.screenshot(path=os.path.join(os.environ.get("WHG_BROWSER_SHOTS", "/tmp"), "locus-review.png"), full_page=True)
 
         page.click(".locus-cluster-members .locus-leave-out[data-pid='wd:Q99']")
@@ -135,6 +149,7 @@ class ReviewBrowserTests(LocusBrowserTests):
         self.assertEqual(state["excluded"], ["wd:Q99"])
         self.assertEqual(sorted(state["selectedIds"]), ["gn:1", "wd:Q64"])
         self.assertEqual(state["hitCount"], 2)
+        self.assertTrue(_poll(page, "document.querySelectorAll('#locus_map .locus-disc').length === 2", 30))
         self.assertEqual(page.locator(".locus-warnings").count(), 0)
         left = page.inner_text(".locus-left-out")
         self.assertIn("Berlin Far", left)

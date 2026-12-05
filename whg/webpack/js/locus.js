@@ -33,6 +33,7 @@ import { fetchJSON, failureHtml, atlasNotice } from './atlasNotice.js';
 import { resolveRecipe, canonicalMemberId } from './locus_resolve.js';
 import { encodeRecipeToken } from './locus_recipe.js';
 import { farApart, sharedIdentifiers, leaveOut, putBack, FAR_KM } from './locus_review.js';
+import { numberedDiscs, pointOf } from './locus_pins.js';
 import '../css/locus.css';
 import { loadGlossCards, locusFetchers, mountEnvironmentCard, renderWikipediaLinks } from './enrichment.js';
 import { edopsIconHTML } from './edopsIcon.js';
@@ -73,8 +74,8 @@ function publish(state) {
 // ── map ────────────────────────────────────────────────────────────────────
 let whgMap = null;
 let mapReady = false;
-let pendingFC = null;
-let pendingHighlight = [];
+let pending = null;         // {hits, members}: what to plot once the map has loaded
+let discs = null;
 let fitBox = null;          // the bbox last fitted, refitted when the map box changes size
 
 function initMap() {
@@ -89,9 +90,13 @@ function initMap() {
     whgMap.on('load', () => {
         mapReady = true;
         try {
-            whgMap.newSource('locus').newLayerset('locus', null, 'plain');
+            whgMap.newSource('locus').newLayerset('locus', null, 'plain');   // areas and lines only
+            whgMap.addSource('locus-others', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+            whgMap.addLayer({ id: 'locus-others', type: 'circle', source: 'locus-others', paint: {
+                'circle-radius': 4, 'circle-color': '#6b7280', 'circle-opacity': 0.7,
+                'circle-stroke-color': '#fff', 'circle-stroke-width': 1 } });
         } catch (e) { console.warn('Locus: layerset failed', e); return; }
-        if (pendingFC) showOnMap(pendingFC, pendingHighlight);
+        if (pending) showOnMap(pending.hits, pending.members);
     });
     // The square .rs-map box takes its size from CSS alone (recordShell.css): it
     // changes at the lg column switch, on window resize and as the column settles.
@@ -111,42 +116,62 @@ function initMap() {
     else window.addEventListener('resize', track);
 }
 
-function showOnMap(fc, highlightIds) {
-    pendingFC = fc;
-    pendingHighlight = highlightIds;
+// The selected cluster's members are numbered discs, numbered as in the list; the
+// retrieval's other records are small grey dots. Areas and lines are drawn as shapes.
+function showOnMap(hits, members) {
+    pending = { hits, members };
     if (!mapReady || !whgMap) return;
     try {
-        whgMap.getSource('locus').setData(fc);
-        highlightIds.forEach((id) => {
-            try { whgMap.setFeatureState({ source: 'locus', id }, { highlight: true }); } catch (e) { /* */ }
+        const numberOf = new Map(members.map((m, i) => [canonicalMemberId(m.place_id), i + 1]));
+        const shapes = [], others = [];
+        hits.forEach((h) => {
+            const pid = canonicalMemberId(h.place_id);
+            const geoms = (Array.isArray(h.geometries) ? h.geometries : []).filter((g) => g && !/Point$/.test(g.type));
+            geoms.forEach((geometry) => shapes.push({ type: 'Feature', id: shapes.length, geometry, properties: { pid } }));
+            const at = pointOf(h);
+            if (at && !numberOf.has(pid)) others.push({ type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { pid } });
         });
-        const feats = highlightIds.length ? highlightIds.map((i) => fc.features[i]).filter(Boolean) : fc.features;
-        if (feats.length) {
-            const b = bbox({ type: 'FeatureCollection', features: feats });
+        whgMap.getSource('locus').setData({ type: 'FeatureCollection', features: shapes });
+        shapes.forEach((f) => {
+            if (numberOf.has(f.properties.pid)) {
+                try { whgMap.setFeatureState({ source: 'locus', id: f.id }, { highlight: true }); } catch (e) { /* */ }
+            }
+        });
+        whgMap.getSource('locus-others').setData({ type: 'FeatureCollection', features: others });
+
+        const items = members.map((m, i) => ({ pid: canonicalMemberId(m.place_id), number: i + 1,
+            label: `${i + 1}: ${m.title || m.place_id} (${canonicalMemberId(m.place_id)})`, lngLat: pointOf(m) }))
+            .filter((it) => it.lngLat);
+        const points = items.length ? items.map((it) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: it.lngLat } }))
+            : others;
+        if (points.length) {
+            const b = bbox({ type: 'FeatureCollection', features: points });
             if (b && b.every(Number.isFinite)) {
                 fitBox = b;
                 whgMap.fitViewport(b, 8);
             }
         }
+        if (discs) discs.remove();
+        discs = numberedDiscs(whgMap, window.whg_maplibre.Marker, items, focusMember);
     } catch (e) { console.warn('Locus: could not plot', e); }
 }
 
-function hitsToFC(hits) {
-    const features = [];
-    const indexByPid = new Map();
-    hits.forEach((h) => {
-        let geometry = null;
-        if (Array.isArray(h.geometries) && h.geometries.length) {
-            geometry = h.geometries.length === 1 ? h.geometries[0] : { type: 'GeometryCollection', geometries: h.geometries };
-        } else if (Array.isArray(h.repr_point) && h.repr_point.length >= 2) {
-            geometry = { type: 'Point', coordinates: [h.repr_point[0], h.repr_point[1]] };
-        }
-        if (!geometry) return;
-        indexByPid.set(canonicalMemberId(h.place_id), features.length);
-        features.push({ type: 'Feature', id: features.length, geometry,
-            properties: { pid: h.place_id, title: h.title, namespace: h.namespace } });
+// A disc and its row in the list light up together.
+function focusMember(pid, on, scroll = false) {
+    if (discs) discs.highlight(pid, on);
+    document.querySelectorAll('#locus_result li[data-member]').forEach((li) => {
+        if (li.dataset.member !== pid) return;
+        li.classList.toggle('is-active', on);
+        if (scroll) li.scrollIntoView({ block: 'nearest' });
     });
-    return { fc: { type: 'FeatureCollection', features }, indexByPid };
+}
+
+function bindRows() {
+    const el = document.getElementById('locus_result');
+    const row = (e) => e.target.closest && e.target.closest('li[data-member]');
+    [['mouseover', true], ['mouseout', false], ['focusin', true], ['focusout', false]].forEach(([name, on]) => {
+        el.addEventListener(name, (e) => { const li = row(e); if (li && discs) discs.highlight(li.dataset.member, on); });
+    });
 }
 
 // ── rendering ──────────────────────────────────────────────────────────────
@@ -214,7 +239,10 @@ function renderResult(recipe, data, out) {
         const url = recordUrl(m.place_id, data.record_urls);
         // A source's own site opens in a new tab and says so.
         const away = /^https?:/i.test(url);
-        h += `<li><a href="${escapeHtml(url)}" class="locus-record-link" data-pid="${escapeHtml(pid)}"`
+        const number = members.indexOf(m) + 1;
+        h += `<li data-member="${escapeHtml(pid)}"><span class="locus-num${pointOf(m) ? '' : ' no-point'}"`
+            + `${pointOf(m) ? '' : ' title="This record has no location, so it is not on the map"'}>${number}</span>`
+            + `<a href="${escapeHtml(url)}" class="locus-record-link" data-pid="${escapeHtml(pid)}"`
             + (away ? ' target="_blank" rel="noopener noreferrer" title="Opens the record on its source\'s own site"' : '')
             + `>${escapeHtml(m.title || m.place_id)}${away ? ' <i class="fas fa-arrow-up-right-from-square small" aria-hidden="true"></i>' : ''}</a>`
             + (range ? `<span class="locus-temporal" title="Attested date range">${escapeHtml(range)}</span>` : '')
@@ -237,19 +265,21 @@ function leaveOutButton(pid, label, text = 'Leave out') {
 // Both warnings say "check", not "wrong": a flagged group is right more often than not
 // (measured 2026-12-05, place#375).
 function warningsHtml(members, edges) {
+    const number = (m) => members.indexOf(m) + 1;
     const name = (m) => `${m.title || m.place_id} (${canonicalMemberId(m.place_id)})`;
+    const numbered = (m) => `<span class="locus-num">${number(m)}</span> ${escapeHtml(name(m))}`;
     const byId = new Map(members.map((m) => [canonicalMemberId(m.place_id), m]));
     const items = [];
     const far = farApart(members);
     if (far) {
-        items.push(`<li class="locus-warn-far"><strong>Check: far apart.</strong> ${escapeHtml(name(far.a))} and ${escapeHtml(name(far.b))} are `
+        items.push(`<li class="locus-warn-far"><strong>Check: far apart.</strong> ${numbered(far.a)} and ${numbered(far.b)} are `
             + `${Math.round(far.km)} km apart (this is flagged above ${FAR_KM} km). They may be different places, or one large or historical place. `
             + [far.a, far.b].map((m) => leaveOutButton(canonicalMemberId(m.place_id), m.title || m.place_id,
-                `Leave out ${canonicalMemberId(m.place_id)}`)).join(' ')
+                `Leave out ${number(m)}`)).join(' ')
             + `</li>`);
     }
     sharedIdentifiers(members, edges).forEach((s) => {
-        const who = s.records.map((id) => `${escapeHtml(name(byId.get(id)))} ${leaveOutButton(id, byId.get(id).title || id)}`).join('; ');
+        const who = s.records.map((id) => `${numbered(byId.get(id))} ${leaveOutButton(id, byId.get(id).title || id, `Leave out ${number(byId.get(id))}`)}`).join('; ');
         items.push(`<li class="locus-warn-shared"><strong>Check: shared identifier.</strong> <code>${escapeHtml(s.identifier)}</code> is linked to `
             + `${s.records.length} records from one source, <span class="locus-ns">${escapeHtml(s.namespace)}</span>, which may be different places: ${who}</li>`);
     });
@@ -384,11 +414,8 @@ async function resolve(root, recipe) {
     if (out.selection.cluster) {
         describeCluster(out.selection.cluster.members || [], (recipe.retrieval && recipe.retrieval.temporal) || null);
     }
-    const { fc, indexByPid } = hitsToFC(out.hits);   // records left out are not plotted
-    const highlight = out.selection.cluster
-        ? (out.selection.cluster.memberIds || []).map((id) => indexByPid.get(canonicalMemberId(id))).filter((i) => i != null)
-        : [];
-    showOnMap(fc, highlight);
+    bindRows();
+    showOnMap(out.hits, (out.selection.cluster && out.selection.cluster.members) || []);   // records left out are not plotted
     publish({
         resolved: true,
         reason: out.selection.reason,

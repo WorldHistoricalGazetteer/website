@@ -57,6 +57,14 @@
 .locus-warnings li + li { margin-top: 6px; }
 .locus-warnings .btn, .locus-left-out .btn, .locus-leave-out { font-size: 0.75rem; }
 .locus-left-out { margin-top: 10px; border-top: 1px dashed #c9ccd0; padding-top: 8px; }
+/* numbered discs (locus_pins.js) and the same numbers in the list and warnings */
+.locus-disc, .locus-num { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: #c53030; color: #fff; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.locus-disc { width: 22px; height: 22px; padding: 0; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); font-size: 0.72rem; cursor: pointer; }
+.locus-disc.is-active, .locus-disc:focus-visible { background: #1d4ed8; z-index: 2; }
+.locus-num { flex: none; min-width: 18px; height: 18px; font-size: 0.68rem; align-self: center; }
+.locus-num.no-point { background: #fff; color: #6b7280; border: 1px solid #9ca3af; }
+.locus-cluster-members li.is-active { background: #e6efff; border-radius: 4px; }
+.locus-cluster-members li.is-active .locus-num:not(.no-point) { background: #1d4ed8; }
 .locus-counts { font-size: 0.82rem; color: #5a5f64; margin-top: 8px; }
 .locus-withheld { font-size: 0.82rem; color: #7b2d3b; }
 .locus-empty { border: 1px dashed #c9ccd0; border-radius: 8px; padding: 10px 12px; color: #5a5f64; }
