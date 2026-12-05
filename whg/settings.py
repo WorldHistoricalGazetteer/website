@@ -23,9 +23,10 @@ except ImportError:
 
 ENV_CONTEXT = os.environ.get('ENV_CONTEXT', 'dev-whgazetteer-org')  # Default if ENV_CONTEXT is not set
 
-# EDOPS v1 alpha trial (place#376): the dev SERVER only. The variable must be set, not
-# defaulted, so local runs and tests keep the live service; production never matches.
-if os.environ.get('ENV_CONTEXT') == 'dev-whgazetteer-org':
+# EDOPS v1 alpha (place#376): the dev and production SERVERS (ruling SG 2026-12-05). Who can
+# see it is left to each server's own gating. The variable must be set, not defaulted, so
+# local runs and tests keep the live service.
+if os.environ.get('ENV_CONTEXT') in ('dev-whgazetteer-org', 'whgazetteer-org'):
     EDOP_BASE_URL = globals().get('EDOP_BASE_URL', 'https://edopsv1a.computingplace.org')
     EDOP_PROFILE = globals().get('EDOP_PROFILE', True)
 
