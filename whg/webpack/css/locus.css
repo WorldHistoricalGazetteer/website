@@ -53,6 +53,10 @@
 .locus-cluster-members .locus-ns { font-size: 0.68rem; color: #8a8f94; text-transform: uppercase; }
 .locus-cluster-members .locus-was-member { font-size: 0.68rem; color: #2980b9; background: #eaf3fa; border-radius: 10px; padding: 1px 6px; }
 .locus-cluster-members .locus-temporal { font-size: 0.72rem; color: #c2410c; font-variant-numeric: tabular-nums; }
+.locus-warnings { list-style: none; margin: 8px 0 0; padding: 8px 12px; overflow-wrap: anywhere; }
+.locus-warnings li + li { margin-top: 6px; }
+.locus-warnings .btn, .locus-left-out .btn, .locus-leave-out { font-size: 0.75rem; }
+.locus-left-out { margin-top: 10px; border-top: 1px dashed #c9ccd0; padding-top: 8px; }
 .locus-counts { font-size: 0.82rem; color: #5a5f64; margin-top: 8px; }
 .locus-withheld { font-size: 0.82rem; color: #7b2d3b; }
 .locus-empty { border: 1px dashed #c9ccd0; border-radius: 8px; padding: 10px 12px; color: #5a5f64; }

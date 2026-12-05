@@ -31,6 +31,8 @@ import { yearLabel } from './years.js';
 import bbox from '@turf/bbox';
 import { fetchJSON, failureHtml, atlasNotice } from './atlasNotice.js';
 import { resolveRecipe, canonicalMemberId } from './locus_resolve.js';
+import { encodeRecipeToken } from './locus_recipe.js';
+import { farApart, sharedIdentifiers, leaveOut, putBack, FAR_KM } from './locus_review.js';
 import '../css/locus.css';
 import { loadGlossCards, locusFetchers, mountEnvironmentCard, renderWikipediaLinks } from './enrichment.js';
 import { edopsIconHTML } from './edopsIcon.js';
@@ -169,14 +171,18 @@ function renderResult(recipe, data, out) {
     const withheld = data.withheld && data.withheld.count
         ? `<p class="locus-withheld"><i class="fas fa-lock me-1"></i>${data.withheld.count} record${data.withheld.count === 1 ? '' : 's'} withheld: ${escapeHtml(data.withheld.reason)}.</p>`
         : '';
-    const counts = `<p class="locus-counts">The retrieval currently returns ${hits.length} record${hits.length === 1 ? '' : 's'}`
-        + (Number.isFinite(data.total) && data.total > hits.length ? ` (the ${hits.length} best of ${data.total.toLocaleString()} matches)` : '')
+    const dropped = (out.excluded || []).length;
+    const returned = hits.length + dropped;
+    const counts = `<p class="locus-counts">The retrieval currently returns ${returned} record${returned === 1 ? '' : 's'}`
+        + (Number.isFinite(data.total) && data.total > returned ? ` (the ${returned} best of ${data.total.toLocaleString()} matches)` : '')
+        + (dropped ? `, ${dropped} of them left out, the rest` : '')
         + ` in ${clusters.length} cluster${clusters.length === 1 ? '' : 's'}; `
         + `${selection.surviving.length} of the recipe's ${nRecipe} member${nRecipe === 1 ? '' : 's'} ${selection.surviving.length === 1 ? 'is' : 'are'} among them.</p>`;
     markRecipeMembers(selection.surviving);
+    const leftOut = excludedHtml(recipe, out.excluded);
 
     if (!selection.cluster) {
-        el.innerHTML = `<div class="locus-empty"><p><strong>No cluster can be selected.</strong> None of the recipe's members is in the current retrieval, so nothing says which of its clusters was meant.</p>${counts}${withheld}</div>`;
+        el.innerHTML = `<div class="locus-empty"><p><strong>No cluster can be selected.</strong> None of the recipe's members is in the current retrieval, so nothing says which of its clusters was meant.</p>${counts}${withheld}${leftOut}</div>`;
         return;
     }
     const cl = selection.cluster;
@@ -200,6 +206,7 @@ function renderResult(recipe, data, out) {
         + `<i class="fa-solid fa-layer-group rs-icon" aria-hidden="true"></i>${escapeHtml(rep.title || rep.place_id || '(untitled)')}`
         + ` <span class="locus-unminted-badge">${members.length} record${members.length === 1 ? '' : 's'} now</span></h3>${envButton}</div>`
         + `<p class="small text-muted mb-0">${escapeHtml(reasonText)}</p>`
+        + warningsHtml(members, out.edges)
         + `<ul class="locus-cluster-members">`;
     members.forEach((m) => {
         const pid = canonicalMemberId(m.place_id);
@@ -214,10 +221,61 @@ function renderResult(recipe, data, out) {
             + `<span class="locus-ns">${escapeHtml(m.namespace || '')}</span>`
             + (recipeSet.has(pid) ? `<span class="locus-was-member" title="Listed in the recipe">in recipe</span>` : `<span class="locus-was-member" style="background:#f1f3f5;color:#5a5f64" title="Joined since the recipe was made">new</span>`)
             + linkButtonHtml({ target: pid, targetLabel: m.title || pid, cls: 'btn btn-link btn-sm p-0 ms-2 align-baseline locus-link-btn' })
+            + (members.length > 1 ? leaveOutButton(pid, m.title || pid) : '')
             + `</li>`;
     });
-    h += `</ul>${counts}${withheld}</div>`;
+    h += `</ul>${counts}${withheld}${leftOut}</div>`;
     el.innerHTML = h;
+}
+
+// ── records left out, and the two checks (place#375) ──────────────────────────
+function leaveOutButton(pid, label, text = 'Leave out') {
+    return `<button type="button" class="btn btn-link btn-sm p-0 ms-2 align-baseline locus-leave-out" data-pid="${escapeHtml(pid)}" `
+        + `aria-label="Leave out ${escapeHtml(label)} (${escapeHtml(pid)})" title="Run this locus again without this record">${escapeHtml(text)}</button>`;
+}
+
+// Both warnings say "check", not "wrong": a flagged group is right more often than not
+// (measured 2026-12-05, place#375).
+function warningsHtml(members, edges) {
+    const name = (m) => `${m.title || m.place_id} (${canonicalMemberId(m.place_id)})`;
+    const byId = new Map(members.map((m) => [canonicalMemberId(m.place_id), m]));
+    const items = [];
+    const far = farApart(members);
+    if (far) {
+        items.push(`<li class="locus-warn-far"><strong>Check: far apart.</strong> ${escapeHtml(name(far.a))} and ${escapeHtml(name(far.b))} are `
+            + `${Math.round(far.km)} km apart (this is flagged above ${FAR_KM} km). They may be different places, or one large or historical place. `
+            + [far.a, far.b].map((m) => leaveOutButton(canonicalMemberId(m.place_id), m.title || m.place_id,
+                `Leave out ${canonicalMemberId(m.place_id)}`)).join(' ')
+            + `</li>`);
+    }
+    sharedIdentifiers(members, edges).forEach((s) => {
+        const who = s.records.map((id) => `${escapeHtml(name(byId.get(id)))} ${leaveOutButton(id, byId.get(id).title || id)}`).join('; ');
+        items.push(`<li class="locus-warn-shared"><strong>Check: shared identifier.</strong> <code>${escapeHtml(s.identifier)}</code> is linked to `
+            + `${s.records.length} records from one source, <span class="locus-ns">${escapeHtml(s.namespace)}</span>, which may be different places: ${who}</li>`);
+    });
+    return items.length ? `<ul class="locus-warnings alert alert-warning small" role="note">${items.join('')}</ul>` : '';
+}
+
+function excludedHtml(recipe, excludedHits) {
+    const ids = recipe.exclude || [];
+    if (!ids.length) return '';
+    const titles = new Map((excludedHits || []).map((h) => [canonicalMemberId(h.place_id), h.title]));
+    const items = ids.map((id) => `<li>${escapeHtml(titles.get(id) || id)} <span class="locus-ns">${escapeHtml(id)}</span>`
+        + (titles.has(id) ? '' : ' <span class="small text-muted">(not in the current retrieval)</span>')
+        + ` <button type="button" class="btn btn-link btn-sm p-0 ms-2 align-baseline locus-put-back" data-pid="${escapeHtml(id)}" `
+        + `aria-label="Put back ${escapeHtml(id)}">Put back</button></li>`).join('');
+    return `<div class="locus-left-out"><p class="small mb-1"><strong>Left out by this link's recipe</strong> (${ids.length}):</p><ul class="locus-cluster-members">${items}</ul></div>`;
+}
+
+// A change to what is left out is a different recipe, so a different address: the page is
+// simply opened at it. Nothing is stored; Back undoes it.
+function bindReview(recipe, clusterIds) {
+    document.getElementById('locus_result').addEventListener('click', (e) => {
+        const btn = e.target.closest('.locus-leave-out, .locus-put-back');
+        if (!btn) return;
+        const change = btn.classList.contains('locus-leave-out') ? leaveOut(recipe, btn.dataset.pid, clusterIds) : putBack(recipe, btn.dataset.pid);
+        window.location.assign(`/atlas/locus/?r=${encodeRecipeToken(change)}`);
+    });
 }
 
 function renderFailure(kind, data) {
@@ -321,11 +379,12 @@ async function resolve(root, recipe) {
     const out = resolveRecipe(recipe, data);
     renderStoplist(out.stoplist);
     renderResult(recipe, data, out);
+    bindReview(recipe, out.selection.cluster ? out.selection.cluster.memberIds.map(canonicalMemberId) : []);
     // place#325: describe the selected cluster's current members (gloss now; EDOPS on click).
     if (out.selection.cluster) {
         describeCluster(out.selection.cluster.members || [], (recipe.retrieval && recipe.retrieval.temporal) || null);
     }
-    const { fc, indexByPid } = hitsToFC(out.hits);
+    const { fc, indexByPid } = hitsToFC(out.hits);   // records left out are not plotted
     const highlight = out.selection.cluster
         ? (out.selection.cluster.memberIds || []).map((id) => indexByPid.get(canonicalMemberId(id))).filter((i) => i != null)
         : [];
@@ -341,6 +400,7 @@ async function resolve(root, recipe) {
         recordUrls: data.record_urls || {},
         params: out.params,
         stoplistCount: out.stoplist.length,
+        excluded: recipe.exclude || [],
     });
 }
 

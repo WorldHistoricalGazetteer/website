@@ -262,6 +262,15 @@
         <li><span class="locus-member-id" data-member="{{ m }}">{{ m }}</span></li>
         {% endfor %}
       </ul>
+      {% if summary.exclude %}
+      <h3 class="locus-h3">Records left out</h3>
+      <p class="small text-muted">Removed from the retrieval, with their links, before clustering.</p>
+      <ul class="locus-members" id="locus_recipe_excluded">
+        {% for m in summary.exclude %}
+        <li><span class="locus-excluded-id">{{ m }}</span></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>

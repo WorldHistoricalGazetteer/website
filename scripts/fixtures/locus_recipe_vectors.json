@@ -432,6 +432,148 @@
    "canonical": "{\"clustering\":{\"respect_distinct\":false,\"same_ns_penalty\":0.15,\"tau_link\":1,\"tau_name\":0.75,\"theta\":0.65,\"weights\":{\"link\":0.15,\"name\":0.35,\"spatial\":0.2,\"temporal\":0.15,\"type\":0.15}},\"members\":[\"gn:2644209\",\"tgn:7010917\"],\"retrieval\":{\"bounds\":{\"geometries\":[{\"coordinates\":[[[1,1],[2,1],[2,2],[1,1]]],\"type\":\"Polygon\"},{\"coordinates\":[[[[0,0],[1,0],[1,1],[0,0]]],[[[5,5],[6,5],[6,6],[5,5]]]],\"type\":\"MultiPolygon\"}],\"type\":\"GeometryCollection\"},\"mode\":\"starts\",\"query\":\"Lindsey\",\"relation\":\"within\",\"size\":20},\"v\":1}",
    "pid": "0WGK-EJV7-YHKC",
    "token": "eyJjbHVzdGVyaW5nIjp7InJlc3BlY3RfZGlzdGluY3QiOmZhbHNlLCJzYW1lX25zX3BlbmFsdHkiOjAuMTUsInRhdV9saW5rIjoxLCJ0YXVfbmFtZSI6MC43NSwidGhldGEiOjAuNjUsIndlaWdodHMiOnsibGluayI6MC4xNSwibmFtZSI6MC4zNSwic3BhdGlhbCI6MC4yLCJ0ZW1wb3JhbCI6MC4xNSwidHlwZSI6MC4xNX19LCJtZW1iZXJzIjpbImduOjI2NDQyMDkiLCJ0Z246NzAxMDkxNyJdLCJyZXRyaWV2YWwiOnsiYm91bmRzIjp7Imdlb21ldHJpZXMiOlt7ImNvb3JkaW5hdGVzIjpbW1sxLDFdLFsyLDFdLFsyLDJdLFsxLDFdXV0sInR5cGUiOiJQb2x5Z29uIn0seyJjb29yZGluYXRlcyI6W1tbWzAsMF0sWzEsMF0sWzEsMV0sWzAsMF1dXSxbW1s1LDVdLFs2LDVdLFs2LDZdLFs1LDVdXV1dLCJ0eXBlIjoiTXVsdGlQb2x5Z29uIn1dLCJ0eXBlIjoiR2VvbWV0cnlDb2xsZWN0aW9uIn0sIm1vZGUiOiJzdGFydHMiLCJxdWVyeSI6IkxpbmRzZXkiLCJyZWxhdGlvbiI6IndpdGhpbiIsInNpemUiOjIwfSwidiI6MX0"
+  },
+  {
+   "name": "records_left_out",
+   "note": "place#375: exclude is cleaned, de-duplicated and sorted like members.",
+   "input": {
+    "v": 1,
+    "retrieval": {
+     "query": "Berlin",
+     "mode": "in",
+     "size": 100,
+     "bounds": {
+      "type": "Polygon",
+      "coordinates": [
+       [
+        [
+         13.0881224999999,
+         52.3382448
+        ],
+        [
+         13.7611609,
+         52.3382448
+        ],
+        [
+         13.7611609,
+         52.6755087000001
+        ],
+        [
+         13.0881224999999,
+         52.6755087000001
+        ],
+        [
+         13.0881224999999,
+         52.3382448
+        ]
+       ]
+      ]
+     },
+     "temporal": {
+      "start": 1200,
+      "end": 1900,
+      "mode": "possibly",
+      "undated": true
+     }
+    },
+    "clustering": {
+     "weights": {
+      "name": 0.35,
+      "spatial": 0.2,
+      "temporal": 0.15,
+      "type": 0.15,
+      "link": 0.15
+     },
+     "theta": 0.65,
+     "tau_name": 0.75,
+     "tau_link": 1.0,
+     "same_ns_penalty": 0.15,
+     "respect_distinct": true
+    },
+    "members": [
+     "gn:2950159",
+     "wd:Q64",
+     "tgn:7003712",
+     "whg:14:102938"
+    ],
+    "exclude": [
+     "place:GN:99",
+     "wd:Q1",
+     "gn:99"
+    ]
+   },
+   "canonical": "{\"clustering\":{\"respect_distinct\":true,\"same_ns_penalty\":0.15,\"tau_link\":1,\"tau_name\":0.75,\"theta\":0.65,\"weights\":{\"link\":0.15,\"name\":0.35,\"spatial\":0.2,\"temporal\":0.15,\"type\":0.15}},\"exclude\":[\"gn:99\",\"wd:Q1\"],\"members\":[\"gn:2950159\",\"tgn:7003712\",\"wd:Q64\",\"whg:14:102938\"],\"retrieval\":{\"bounds\":{\"coordinates\":[[[13.088122,52.338245],[13.761161,52.338245],[13.761161,52.675509],[13.088122,52.675509],[13.088122,52.338245]]],\"type\":\"Polygon\"},\"mode\":\"in\",\"query\":\"Berlin\",\"size\":100,\"temporal\":{\"end\":1900,\"mode\":\"possibly\",\"start\":1200,\"undated\":true}},\"v\":1}",
+   "pid": "53VG-88X1-RMCB",
+   "token": "eyJjbHVzdGVyaW5nIjp7InJlc3BlY3RfZGlzdGluY3QiOnRydWUsInNhbWVfbnNfcGVuYWx0eSI6MC4xNSwidGF1X2xpbmsiOjEsInRhdV9uYW1lIjowLjc1LCJ0aGV0YSI6MC42NSwid2VpZ2h0cyI6eyJsaW5rIjowLjE1LCJuYW1lIjowLjM1LCJzcGF0aWFsIjowLjIsInRlbXBvcmFsIjowLjE1LCJ0eXBlIjowLjE1fX0sImV4Y2x1ZGUiOlsiZ246OTkiLCJ3ZDpRMSJdLCJtZW1iZXJzIjpbImduOjI5NTAxNTkiLCJ0Z246NzAwMzcxMiIsIndkOlE2NCIsIndoZzoxNDoxMDI5MzgiXSwicmV0cmlldmFsIjp7ImJvdW5kcyI6eyJjb29yZGluYXRlcyI6W1tbMTMuMDg4MTIyLDUyLjMzODI0NV0sWzEzLjc2MTE2MSw1Mi4zMzgyNDVdLFsxMy43NjExNjEsNTIuNjc1NTA5XSxbMTMuMDg4MTIyLDUyLjY3NTUwOV0sWzEzLjA4ODEyMiw1Mi4zMzgyNDVdXV0sInR5cGUiOiJQb2x5Z29uIn0sIm1vZGUiOiJpbiIsInF1ZXJ5IjoiQmVybGluIiwic2l6ZSI6MTAwLCJ0ZW1wb3JhbCI6eyJlbmQiOjE5MDAsIm1vZGUiOiJwb3NzaWJseSIsInN0YXJ0IjoxMjAwLCJ1bmRhdGVkIjp0cnVlfX0sInYiOjF9"
+  },
+  {
+   "name": "empty_exclude_is_absent",
+   "note": "place#375: an empty list leaves the bytes of an existing recipe unchanged.",
+   "input": {
+    "v": 1,
+    "retrieval": {
+     "query": "Berlin",
+     "mode": "in",
+     "size": 100,
+     "bounds": {
+      "type": "Polygon",
+      "coordinates": [
+       [
+        [
+         13.0881224999999,
+         52.3382448
+        ],
+        [
+         13.7611609,
+         52.3382448
+        ],
+        [
+         13.7611609,
+         52.6755087000001
+        ],
+        [
+         13.0881224999999,
+         52.6755087000001
+        ],
+        [
+         13.0881224999999,
+         52.3382448
+        ]
+       ]
+      ]
+     },
+     "temporal": {
+      "start": 1200,
+      "end": 1900,
+      "mode": "possibly",
+      "undated": true
+     }
+    },
+    "clustering": {
+     "weights": {
+      "name": 0.35,
+      "spatial": 0.2,
+      "temporal": 0.15,
+      "type": 0.15,
+      "link": 0.15
+     },
+     "theta": 0.65,
+     "tau_name": 0.75,
+     "tau_link": 1.0,
+     "same_ns_penalty": 0.15,
+     "respect_distinct": true
+    },
+    "members": [
+     "gn:2950159",
+     "wd:Q64",
+     "tgn:7003712",
+     "whg:14:102938"
+    ],
+    "exclude": []
+   },
+   "canonical": "{\"clustering\":{\"respect_distinct\":true,\"same_ns_penalty\":0.15,\"tau_link\":1,\"tau_name\":0.75,\"theta\":0.65,\"weights\":{\"link\":0.15,\"name\":0.35,\"spatial\":0.2,\"temporal\":0.15,\"type\":0.15}},\"members\":[\"gn:2950159\",\"tgn:7003712\",\"wd:Q64\",\"whg:14:102938\"],\"retrieval\":{\"bounds\":{\"coordinates\":[[[13.088122,52.338245],[13.761161,52.338245],[13.761161,52.675509],[13.088122,52.675509],[13.088122,52.338245]]],\"type\":\"Polygon\"},\"mode\":\"in\",\"query\":\"Berlin\",\"size\":100,\"temporal\":{\"end\":1900,\"mode\":\"possibly\",\"start\":1200,\"undated\":true}},\"v\":1}",
+   "pid": "7M3M-DK8N-YC7E",
+   "token": "eyJjbHVzdGVyaW5nIjp7InJlc3BlY3RfZGlzdGluY3QiOnRydWUsInNhbWVfbnNfcGVuYWx0eSI6MC4xNSwidGF1X2xpbmsiOjEsInRhdV9uYW1lIjowLjc1LCJ0aGV0YSI6MC42NSwid2VpZ2h0cyI6eyJsaW5rIjowLjE1LCJuYW1lIjowLjM1LCJzcGF0aWFsIjowLjIsInRlbXBvcmFsIjowLjE1LCJ0eXBlIjowLjE1fX0sIm1lbWJlcnMiOlsiZ246Mjk1MDE1OSIsInRnbjo3MDAzNzEyIiwid2Q6UTY0Iiwid2hnOjE0OjEwMjkzOCJdLCJyZXRyaWV2YWwiOnsiYm91bmRzIjp7ImNvb3JkaW5hdGVzIjpbW1sxMy4wODgxMjIsNTIuMzM4MjQ1XSxbMTMuNzYxMTYxLDUyLjMzODI0NV0sWzEzLjc2MTE2MSw1Mi42NzU1MDldLFsxMy4wODgxMjIsNTIuNjc1NTA5XSxbMTMuMDg4MTIyLDUyLjMzODI0NV1dXSwidHlwZSI6IlBvbHlnb24ifSwibW9kZSI6ImluIiwicXVlcnkiOiJCZXJsaW4iLCJzaXplIjoxMDAsInRlbXBvcmFsIjp7ImVuZCI6MTkwMCwibW9kZSI6InBvc3NpYmx5Iiwic3RhcnQiOjEyMDAsInVuZGF0ZWQiOnRydWV9fSwidiI6MX0"
   }
  ],
  "invalid": [
@@ -3398,6 +3540,214 @@
    "error_path": "clustering.stoplist",
    "error": "is not part of a recipe: the generic-name stoplist is gateway data, taken from the gateway response at resolve time (place#325 ruling 3, 2026-10-21)",
    "check_message": true
+  },
+  {
+   "name": "exclude_overlaps_members",
+   "note": "place#375",
+   "input": {
+    "v": 1,
+    "retrieval": {
+     "query": "Berlin",
+     "mode": "in",
+     "size": 100,
+     "bounds": {
+      "type": "Polygon",
+      "coordinates": [
+       [
+        [
+         13.0881224999999,
+         52.3382448
+        ],
+        [
+         13.7611609,
+         52.3382448
+        ],
+        [
+         13.7611609,
+         52.6755087000001
+        ],
+        [
+         13.0881224999999,
+         52.6755087000001
+        ],
+        [
+         13.0881224999999,
+         52.3382448
+        ]
+       ]
+      ]
+     },
+     "temporal": {
+      "start": 1200,
+      "end": 1900,
+      "mode": "possibly",
+      "undated": true
+     }
+    },
+    "clustering": {
+     "weights": {
+      "name": 0.35,
+      "spatial": 0.2,
+      "temporal": 0.15,
+      "type": 0.15,
+      "link": 0.15
+     },
+     "theta": 0.65,
+     "tau_name": 0.75,
+     "tau_link": 1.0,
+     "same_ns_penalty": 0.15,
+     "respect_distinct": true
+    },
+    "members": [
+     "gn:2950159",
+     "wd:Q64",
+     "tgn:7003712",
+     "whg:14:102938"
+    ],
+    "exclude": [
+     "gn:2950159"
+    ]
+   },
+   "error_path": "exclude",
+   "error": "a record cannot be both a member and left out"
+  },
+  {
+   "name": "exclude_not_a_list",
+   "note": "place#375",
+   "input": {
+    "v": 1,
+    "retrieval": {
+     "query": "Berlin",
+     "mode": "in",
+     "size": 100,
+     "bounds": {
+      "type": "Polygon",
+      "coordinates": [
+       [
+        [
+         13.0881224999999,
+         52.3382448
+        ],
+        [
+         13.7611609,
+         52.3382448
+        ],
+        [
+         13.7611609,
+         52.6755087000001
+        ],
+        [
+         13.0881224999999,
+         52.6755087000001
+        ],
+        [
+         13.0881224999999,
+         52.3382448
+        ]
+       ]
+      ]
+     },
+     "temporal": {
+      "start": 1200,
+      "end": 1900,
+      "mode": "possibly",
+      "undated": true
+     }
+    },
+    "clustering": {
+     "weights": {
+      "name": 0.35,
+      "spatial": 0.2,
+      "temporal": 0.15,
+      "type": 0.15,
+      "link": 0.15
+     },
+     "theta": 0.65,
+     "tau_name": 0.75,
+     "tau_link": 1.0,
+     "same_ns_penalty": 0.15,
+     "respect_distinct": true
+    },
+    "members": [
+     "gn:2950159",
+     "wd:Q64",
+     "tgn:7003712",
+     "whg:14:102938"
+    ],
+    "exclude": "gn:1"
+   },
+   "error_path": "exclude",
+   "error": "must be a list"
+  },
+  {
+   "name": "exclude_bad_id",
+   "note": "place#375",
+   "input": {
+    "v": 1,
+    "retrieval": {
+     "query": "Berlin",
+     "mode": "in",
+     "size": 100,
+     "bounds": {
+      "type": "Polygon",
+      "coordinates": [
+       [
+        [
+         13.0881224999999,
+         52.3382448
+        ],
+        [
+         13.7611609,
+         52.3382448
+        ],
+        [
+         13.7611609,
+         52.6755087000001
+        ],
+        [
+         13.0881224999999,
+         52.6755087000001
+        ],
+        [
+         13.0881224999999,
+         52.3382448
+        ]
+       ]
+      ]
+     },
+     "temporal": {
+      "start": 1200,
+      "end": 1900,
+      "mode": "possibly",
+      "undated": true
+     }
+    },
+    "clustering": {
+     "weights": {
+      "name": 0.35,
+      "spatial": 0.2,
+      "temporal": 0.15,
+      "type": 0.15,
+      "link": 0.15
+     },
+     "theta": 0.65,
+     "tau_name": 0.75,
+     "tau_link": 1.0,
+     "same_ns_penalty": 0.15,
+     "respect_distinct": true
+    },
+    "members": [
+     "gn:2950159",
+     "wd:Q64",
+     "tgn:7003712",
+     "whg:14:102938"
+    ],
+    "exclude": [
+     "nonsense"
+    ]
+   },
+   "error_path": "exclude[0]",
+   "error": "must be a place id of the form <namespace>:<id>"
   }
  ],
  "adapter": [

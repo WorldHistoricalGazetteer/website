@@ -691,12 +691,25 @@ def select_locus_cluster(clusters, members, hits) -> dict:
     return {"cluster": candidates[0][0], "reason": "tie_first_member", **base}
 
 
+def without_excluded(recipe: dict, hits: list, edges: list):
+    """withoutExcluded: drop the recipe's ``exclude`` records, and every link
+    touching them, before clustering (place#375). Returns ``(hits, edges)``."""
+    out = {canonical_member_id(x) for x in (recipe.get("exclude") or [])}
+    if not out:
+        return hits, edges
+    def gone(x):
+        return canonical_member_id(x) in out
+    def hit_id(h):
+        return next((h[k] for k in ("id", "place_id", "pid") if h.get(k) is not None), None)
+    return ([h for h in hits if not gone(hit_id(h))],
+            [e for e in edges if not gone(e.get("a")) and not gone(e.get("b"))])
+
+
 def resolve_recipe(recipe: dict, data: dict, deadline=None) -> dict:
     """resolveRecipe: cluster ``data`` (hits, edges, toponym_stoplist) with the
     recipe's literal parameters and this response's stoplist, then select.
     Returns the cluster_hits output plus ``selection``, ``hits``, ``stoplist``."""
-    hits = (data or {}).get("hits") or []
-    edges = (data or {}).get("edges") or []
+    hits, edges = without_excluded(recipe, (data or {}).get("hits") or [], (data or {}).get("edges") or [])
     stoplist = gateway_stoplist(data)
     run = run_recipe(recipe, hits, edges, stoplist, deadline=deadline)
     selection = select_locus_cluster(run["clusters"], recipe.get("members"), hits)

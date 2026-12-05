@@ -53,8 +53,18 @@ Recipe, version 1
         "same_ns_penalty": 0.15,
         "respect_distinct": true
       },                                     # NO stoplist: see "The stoplist is not in the recipe"
-      "members": ["gn:2950159", "wd:Q64"]    # >= 1; sorted by code point, unique
+      "members": ["gn:2950159", "wd:Q64"],   # >= 1; sorted by code point, unique
+      "exclude": ["gn:6547539"]              # optional; records left out; none of them a member
     }
+
+Records left out (place#375)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Ruled by SG on 2026-12-05. The resolver removes every ``exclude`` record from the
+retrieval, with every hard link touching it, BEFORE clustering. It narrows what
+THIS recipe is run over, as a source or date filter does: it asserts nothing about
+the record, changes no one else's result and adds no link or cannot-link, so it is
+not the acceptance or rejection of a merge that place#306 keeps out of recipes.
+The key is omitted when empty; version 1 is unchanged for every existing recipe.
 
 Canonical form
 ~~~~~~~~~~~~~~
@@ -214,7 +224,7 @@ FORBIDDEN_KEYS = frozenset({
     "must_link", "cannot_link", "pins", "pinned", "attestations",
 })
 
-_TOP_KEYS = frozenset({"v", "retrieval", "clustering", "members"})
+_TOP_KEYS = frozenset({"v", "retrieval", "clustering", "members", "exclude"})
 _RETRIEVAL_KEYS = frozenset({
     "query", "mode", "size", "ccodes", "types", "aat_types", "namespaces",
     "bounds", "contained_in", "containment", "relation", "temporal",
@@ -578,12 +588,20 @@ def parse_recipe(obj) -> dict:
     members = _sorted_unique_strings(obj["members"], "members", _place_id)
     if not members:
         raise RecipeError("members", "needs at least one member id")
-    return {
+    exclude = []
+    if obj.get("exclude") is not None:
+        exclude = _sorted_unique_strings(obj["exclude"], "exclude", _place_id)
+    if set(exclude) & set(members):
+        raise RecipeError("exclude", "a record cannot be both a member and left out")
+    out = {
         "clustering": _parse_clustering(obj["clustering"], "clustering"),
         "members": members,
         "retrieval": _parse_retrieval(obj["retrieval"], "retrieval"),
         "v": RECIPE_VERSION,
     }
+    if exclude:   # absent when empty, so a recipe that leaves nothing out keeps its bytes
+        out["exclude"] = exclude
+    return out
 
 
 # --------------------------------------------------------------------------- canonical bytes

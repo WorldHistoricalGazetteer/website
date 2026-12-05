@@ -320,6 +320,7 @@ def describe_recipe(recipe: dict) -> dict:
         "weights": weights,
         "clustering": clustering,
         "members": list(recipe["members"]),
+        "exclude": list(recipe.get("exclude") or []),
     }
 
 

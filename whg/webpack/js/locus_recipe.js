@@ -35,7 +35,7 @@ export const FORBIDDEN_KEYS = new Set([
 	'must_link', 'cannot_link', 'pins', 'pinned', 'attestations',
 ]);
 
-const TOP_KEYS = new Set(['v', 'retrieval', 'clustering', 'members']);
+const TOP_KEYS = new Set(['v', 'retrieval', 'clustering', 'members', 'exclude']);
 const RETRIEVAL_KEYS = new Set(['query', 'mode', 'size', 'ccodes', 'types', 'aat_types', 'namespaces',
 	'bounds', 'contained_in', 'containment', 'relation', 'temporal']);
 const TEMPORAL_KEYS = new Set(['start', 'end', 'mode', 'undated']);
@@ -354,12 +354,16 @@ export function parseRecipe(obj) {
 	}
 	const members = sortedUniqueStrings(obj.members, 'members', placeId);
 	if (!members.length) throw new RecipeError('members', 'needs at least one member id');
-	return {
+	const exclude = has(obj, 'exclude') ? sortedUniqueStrings(obj.exclude, 'exclude', placeId) : [];
+	if (exclude.some((x) => members.includes(x))) throw new RecipeError('exclude', 'a record cannot be both a member and left out');
+	const out = {
 		clustering: parseClustering(obj.clustering, 'clustering'),
 		members,
 		retrieval: parseRetrieval(obj.retrieval, 'retrieval'),
 		v: RECIPE_VERSION,
 	};
+	if (exclude.length) out.exclude = exclude;   // absent when empty: existing bytes unchanged (place#375)
+	return out;
 }
 
 // ----------------------------------------------------------------------------- canonical bytes

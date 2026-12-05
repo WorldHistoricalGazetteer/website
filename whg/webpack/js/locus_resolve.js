@@ -165,18 +165,30 @@ export function selectLocusCluster(clusters, members, hits) {
 	return { cluster: candidates[0].cl, reason: 'tie_first_member', ...base };
 }
 
+/** Remove the recipe's `exclude` records, and every link touching them, BEFORE
+ *  clustering (place#375). `excluded` is the removed hits, for the page to name. */
+export function withoutExcluded(recipe, hits, edges) {
+	const out = new Set(((recipe && recipe.exclude) || []).map(canonicalMemberId));
+	if (!out.size) return { hits, edges, excluded: [] };
+	const gone = (id) => out.has(canonicalMemberId(id));
+	return {
+		hits: hits.filter((h) => !gone(h.id ?? h.place_id ?? h.pid)),
+		edges: edges.filter((e) => !gone(e.a) && !gone(e.b)),
+		excluded: hits.filter((h) => gone(h.id ?? h.place_id ?? h.pid)),
+	};
+}
+
 /**
  * Resolve a recipe end to end: cluster, then select. `data` is the resolver's
  * JSON (hits, edges, toponym_stoplist). Returns the clustering output plus the
  * selection and the stoplist that was used (the gateway's, from `data`).
  */
 export function resolveRecipe(recipe, data) {
-	const hits = (data && data.hits) || [];
-	const edges = (data && data.edges) || [];
+	const { hits, edges, excluded } = withoutExcluded(recipe, (data && data.hits) || [], (data && data.edges) || []);
 	const stoplist = gatewayStoplist(data);
 	const run = runRecipe(recipe, hits, edges, stoplist);
 	const selection = selectLocusCluster(run.clusters, recipe.members, hits);
-	return { ...run, selection, hits, stoplist };
+	return { ...run, selection, hits, edges, excluded, stoplist };
 }
 
 export default { clusteringArgs, gatewayStoplist, runRecipe, selectLocusCluster, resolveRecipe, canonicalMemberId };
