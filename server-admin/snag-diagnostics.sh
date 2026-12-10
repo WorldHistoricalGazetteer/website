@@ -61,15 +61,15 @@ if [ -n "$sessions" ]; then
   events_dump="$(ssh -o ConnectTimeout=20 "$SSH_HOST" \
     "docker exec -i glitchtip_postgres psql -U glitchtip -d glitchtip -F '|' -tA" <<SQL || true
 SELECT tags->>'beta_session',
-       to_char(received,'YYYY-MM-DD HH24:MI'),
-       CASE level WHEN 50 THEN 'fatal' WHEN 40 THEN 'error' WHEN 30 THEN 'warning' ELSE level::text END,
+       to_char(created,'YYYY-MM-DD HH24:MI'),
+       CASE level WHEN 5 THEN 'fatal' WHEN 4 THEN 'error' WHEN 3 THEN 'warning' ELSE level::text END,
        COALESCE(data->'sdk'->>'name',''),
        COALESCE(NULLIF(transaction,''),'—'),
        left(regexp_replace(title, E'[\\n\\r|]+', ' ', 'g'), 90)
 FROM issue_events_issueevent
-WHERE received > now() - interval '${DAYS} days'
+WHERE created > now() - interval '${DAYS} days'
   AND tags->>'beta_session' = ANY(ARRAY[${arr}])
-ORDER BY tags->>'beta_session', received DESC;
+ORDER BY tags->>'beta_session', created DESC;
 SQL
 )"
 fi
