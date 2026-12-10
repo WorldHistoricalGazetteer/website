@@ -4,11 +4,11 @@
 const MAX_WAIT_SECONDS = 5;
 const TRIES = 3;
 
-export async function politeFetch(url, init) {
+export async function politeFetch(url, init, tries = TRIES) {
     for (let attempt = 1; ; attempt += 1) {
         const r = await fetch(url, init);
         const wait = Number(r.headers.get('Retry-After'));
-        if (r.status !== 429 || attempt >= TRIES || !(wait > 0 && wait <= MAX_WAIT_SECONDS)) return r;
+        if (r.status !== 429 || attempt >= tries || !(wait > 0 && wait <= MAX_WAIT_SECONDS)) return r;
         await new Promise((resolve) => setTimeout(resolve, wait * 1000));
     }
 }

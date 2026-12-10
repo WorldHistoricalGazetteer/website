@@ -18,6 +18,8 @@
 // areaSearchRouter.js can all use it without a cycle. Uses window.bootstrap
 // (the CDN global — see reference_atlas_bootstrap_global), never an import.
 
+import { politeFetch } from './politeFetch.js';
+
 const CONTAINER_ID = 'atlas_notice_container';
 const REPEAT_SUPPRESS_MS = 60 * 1000;   // the same message at most once a minute
 const _lastShown = new Map();           // message → timestamp
@@ -138,7 +140,8 @@ export async function fetchJSON(url, init = {}) {
         else outer.addEventListener('abort', onOuterAbort, { once: true });
     }
     try {
-        const resp = await fetch(url, { credentials: 'same-origin', ...rest, signal: ctrl.signal });
+        // One more try if the server says it is momentarily busy (place#371).
+        const resp = await politeFetch(url, { credentials: 'same-origin', ...rest, signal: ctrl.signal }, 2);
         let data = null;
         try { data = await resp.json(); } catch (e) { data = null; }
         return { kind: classifyStatus(resp.status), status: resp.status, data };
