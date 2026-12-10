@@ -22,6 +22,7 @@
   {% endif %}
 
   <div class="d-flex flex-wrap gap-3 small text-muted border-top border-bottom py-2 mb-4">
+    {% if public_atlas %}<span><span class="badge text-bg-primary">Test version</span> open to everyone, may change</span>{% endif %}
     <span><span class="badge text-bg-warning">Beta preview</span> staff &amp; invited testers only</span>
     <span><span class="badge text-bg-secondary">In development</span> being built</span>
     <span><span class="badge text-bg-success">Live</span> available now</span>

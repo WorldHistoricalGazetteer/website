@@ -6,7 +6,7 @@ shape of BETA_STATUS_SECTIONS, so an edit to the list cannot break the page quie
 import re
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from main import views
@@ -78,3 +78,25 @@ class BetaStatusPageTests(TestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["stage"], "beta")
         self.assertIn("goes back with it", items[0]["body"])
+
+    def _items(self, public):
+        """{item name: section heading} and the page, with the Atlas switch set."""
+        self.client.force_login(self.staff)
+        with override_settings(ATLAS_PUBLIC=public):
+            resp = self.client.get(self.url)
+        self.assertEqual(resp.status_code, 200)
+        found = {i["name"]: sec["heading"] for sec in resp.context["sections"] for i in sec["items"]}
+        return found, resp.content.decode()
+
+    def test_the_wording_follows_the_atlas_switch(self):
+        atlas = "Atlas: a map-first way into the gazetteer"
+        off, page_off = self._items(False)
+        self.assertEqual(off[atlas], "Beta preview")
+        self.assertIn("the places on it are shown to beta testers only for now", page_off)
+        self.assertNotIn("open to everyone, as a test version", page_off)
+        on, page_on = self._items(True)
+        self.assertEqual(on[atlas], "Open to everyone, as a test version")
+        self.assertEqual(len(on), len(off), "the Atlas moves; nothing else is added or lost")
+        self.assertIn("The Atlas is now open to everyone, as a test version.", page_on)
+        self.assertIn("the Atlas is already open", page_on)
+        self.assertNotIn("the places on it are shown to beta testers only", page_on)

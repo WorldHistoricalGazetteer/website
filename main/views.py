@@ -1238,11 +1238,48 @@ BETA_STATUS_SECTIONS = [
 
 
 _BETA_STAGE_META = {
+    "test": ("Test version", "text-bg-primary"),
     "beta": ("Beta preview", "text-bg-warning"),
     "dev": ("In development", "text-bg-secondary"),
     "shipped": ("Live", "text-bg-success"),
     "horizon": ("Exploratory", "text-bg-info"),
 }
+
+
+# Wording that replaces the above while the Atlas is public (ATLAS_PUBLIC, place#371), so the page
+# changes with the switch and cannot say it before.
+_ATLAS_ITEM = "Atlas: a map-first way into the gazetteer"
+_V4_ITEM = "WHG v4.0, and PLATO"
+BETA_STATUS_PUBLIC_ATLAS = {
+    "heading": "Open to everyone, as a test version",
+    "note": "Public now, signed in or not, and still being tried out.",
+    "items": [
+        {"name": _ATLAS_ITEM, "stage": "test", "version": "4.0",
+         "body": "Anyone can use the Atlas, signed in or not. It groups places as you pan and zoom, so "
+                 "that very large gazetteers stay legible at every scale, and narrows what you see by date "
+                 "(including holding the map at a single year and stepping it on), by region and by kind "
+                 "of place. A Gazetteers panel lists the source gazetteers WHG draws on, and a Place List "
+                 "lets you browse and search every place in one of them, including places that have no "
+                 "location. From a place you can open its Record page, which is one contributor's account "
+                 "of it together with the other records it has been matched to, and a Locus page, which "
+                 "gathers records that appear to be the same place. It is a test version: things may "
+                 "change or break, and the Report a problem link in the Atlas needs no account. Saying "
+                 "that two records are, or are not, the same place is still open to beta testers only."},
+    ],
+}
+
+
+def _with_public_atlas(sections):
+    """``sections`` as the page reads once the Atlas is public."""
+    out = [BETA_STATUS_PUBLIC_ATLAS]
+    for sec in sections:
+        items = [it for it in sec["items"] if it["name"] != _ATLAS_ITEM]
+        items = [dict(it, body=it["body"].replace(
+            "are planned to reach everyone together, as one release,",
+            "are planned to reach everyone together, as one release (the Atlas is already open, as a "
+            "test version),")) if it["name"] == _V4_ITEM else it for it in items]
+        out.append(dict(sec, items=items))
+    return out
 
 
 @login_required  # remove to make public
@@ -1252,9 +1289,11 @@ def beta_status_view(request):
         raise Http404()
     # Staff-flagged items are internal notes: shown (badged) to staff, and hidden once the page is
     # ungated for the public. Sections with no visible items are dropped entirely.
+    from search.atlas_access import atlas_public
     is_staff = request.user.is_staff
+    public_atlas = atlas_public()
     sections = []
-    for sec in BETA_STATUS_SECTIONS:
+    for sec in (_with_public_atlas(BETA_STATUS_SECTIONS) if public_atlas else BETA_STATUS_SECTIONS):
         # The optional keys are defaulted rather than left absent: the template asks every
         # item for all of them, and a missing key makes Django raise (and log) a
         # VariableDoesNotExist per item per key. `section.note` is optional too, below.
@@ -1269,7 +1308,9 @@ def beta_status_view(request):
         "sections": sections,
         "app_version": settings.APP_VERSION,
         "updated": BETA_STATUS_UPDATED,
+        "public_atlas": public_atlas,
         "release_note": (
+            ("The Atlas is now open to everyone, as a test version. " if public_atlas else "") +
             "Map your Data is moving out of WHG and into PLATO Tools (see below). Most of the other beta "
             "features are planned to reach everyone together as WHG v4.0, expected in early 2027; that "
             "is a direction, not a fixed date."
