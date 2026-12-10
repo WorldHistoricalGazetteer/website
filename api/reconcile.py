@@ -1418,6 +1418,10 @@ PROPERTY_FILTER_MAP = {
 PROPERTY_FILTER_RADIUS_PID = "whg:within_radius"
 
 
+#: Widest piece of a sliced `bbox`.
+_BBOX_SLICE_DEG = 90
+
+
 def bbox_to_polygon(bbox):
     """`[west, south, east, north]` → the GeoJSON Polygon that `bounds` already takes (place#217 item 4).
 
@@ -1436,6 +1440,10 @@ def bbox_to_polygon(bbox):
     duplicated coordinate, and a zero-area polygon matches nothing — an empty result that looks like
     "no such place" rather than "your box has no area", which is the failure class place#262 and
     place#272 were both about.
+
+    A box more than 180° wide comes back as a MultiPolygon of narrower ones (place#385). As one ring it
+    is read the short way round, on the other side of the world. `west < east` is already required, so
+    there is only one thing the caller can have meant.
     """
     if isinstance(bbox, str):
         bbox = [p for p in (x.strip() for x in bbox.split(",")) if p]
@@ -1469,12 +1477,15 @@ def bbox_to_polygon(bbox):
             "transposed or repeated coordinate."
         )
 
-    return {
-        "type": "Polygon",
-        "coordinates": [[
-            [west, south], [east, south], [east, north], [west, north], [west, south],
-        ]],
-    }
+    def ring(w, e):
+        return [[w, south], [e, south], [e, north], [w, north], [w, south]]
+
+    if east - west <= 180:
+        return {"type": "Polygon", "coordinates": [ring(west, east)]}
+
+    count = math.ceil((east - west) / _BBOX_SLICE_DEG)
+    edges = [west + i * (east - west) / count for i in range(count)] + [east]
+    return {"type": "MultiPolygon", "coordinates": [[ring(w, e)] for w, e in zip(edges, edges[1:])]}
 
 
 _STANDALONE_PROPERTY_PIDS = {PROPERTY_FILTER_RADIUS_PID, "whg:within_bbox", "whg:contained_in"}

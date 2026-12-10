@@ -38,6 +38,23 @@ class BboxToPolygonTests(SimpleTestCase):
         self.assertEqual(ring[0], [7.0, 44.0])
         self.assertEqual(ring[2], [14.0, 47.0], "opposite corner")
 
+    def test_a_box_over_180_degrees_is_sliced_not_read_the_short_way(self):
+        """place#385: one ring 266° wide is searched on the other side of the world."""
+        shape = bbox_to_polygon([-133, -45, 133, 65])
+        self.assertEqual(shape["type"], "MultiPolygon")
+        spans = []
+        for (ring,) in shape["coordinates"]:
+            self.assertEqual(ring[0], ring[-1])
+            self.assertEqual({p[1] for p in ring}, {-45.0, 65.0})
+            spans.append((min(p[0] for p in ring), max(p[0] for p in ring)))
+        self.assertEqual(spans[0][0], -133.0)
+        self.assertEqual(spans[-1][1], 133.0)
+        self.assertTrue(all(e - w <= 90 for w, e in spans))
+        self.assertTrue(all(a[1] == b[0] for a, b in zip(spans, spans[1:])), "no gaps")
+
+    def test_a_box_of_exactly_180_degrees_is_left_whole(self):
+        self.assertEqual(bbox_to_polygon([-90, 0, 90, 10])["type"], "Polygon")
+
     def test_accepts_a_comma_separated_string(self):
         """So it works as a query-string parameter, not only in JSON."""
         self.assertEqual(bbox_to_polygon("7,44,14,47"), bbox_to_polygon([7, 44, 14, 47]))

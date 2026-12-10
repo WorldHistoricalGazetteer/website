@@ -157,7 +157,11 @@ both — a request carrying two different boxes is rejected rather than silently
 A box crossing the antimeridian (`west > east`) is **rejected**: it is ambiguous, and building it anyway
 produces an inside-out ring that quietly matches almost the whole globe. Send two boxes as a
 `MultiPolygon` in `bounds` instead. Zero-width or zero-height boxes are rejected too — they match nothing,
-and an empty result reads as "no such place" rather than "your box has no area".
+and an empty result reads as "no such place" rather than "your box has no area". A box more than 180° wide
+means what it says, west to east, and is converted to a `MultiPolygon` of narrower ones.
+
+An edge of a `bounds` polygon that spans more than 180° of longitude is read the **short** way round,
+across the antimeridian. To go the long way, put a point at least every 180°, or send a `MultiPolygon`.
 
 **`contained_in`** *(array | string)*
 Restrict results to places spatially inside the region formed by the union of
