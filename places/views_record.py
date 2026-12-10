@@ -26,7 +26,7 @@ from urllib.parse import quote
 
 from django.contrib.auth.views import redirect_to_login
 from django.http import Http404, JsonResponse
-from django.shortcuts import render
+from django.shortcuts import render, redirect
 from django.urls import reverse
 
 from api.dataset_access import get_visible_place_or_404
@@ -92,7 +92,16 @@ def gateway_place_id(place) -> str | None:
     return f"whg:{ds.pk}:{src}"
 
 
-def default_cluster_link(place, user=None) -> dict | None:
+_TITLE_PARTS = re.compile(r"\s*[,;(]\s*|\s+/\s+")
+
+
+def _title_head(title: str) -> str:
+    """The first part of a compound title ("Babylon, Babylonia" -> "Babylon"), or ""."""
+    head = _TITLE_PARTS.split(title, 1)[0].strip()
+    return head if len(head) >= 3 and head != title else ""
+
+
+def default_cluster_link(place, user=None, query: str | None = None) -> dict | None:
     """The unminted locus link for *See this record's cluster at ... settings*:
     ``{"url", "source", "reason"}``, or None where it could not resolve (then the
     page omits the link rather than show a dead one).
@@ -121,7 +130,7 @@ def default_cluster_link(place, user=None) -> dict | None:
     def build(clustering):
         return encode_recipe_token({
             "v": 1,
-            "retrieval": {"query": title, "mode": ATLAS_DEFAULT_MATCH_MODE, "size": DEFAULT_SEARCH_SIZE},
+            "retrieval": {"query": query or title, "mode": ATLAS_DEFAULT_MATCH_MODE, "size": DEFAULT_SEARCH_SIZE},
             "clustering": clustering,
             "members": [member],
         })
@@ -139,8 +148,53 @@ def default_cluster_link(place, user=None) -> dict | None:
             token = build(chosen["clustering"])
         except RecipeError:
             return None
-    return {"url": f"{reverse('atlas-locus')}?{LOCUS_TOKEN_PARAM}={token}",
-            "source": chosen["source"], "reason": chosen["reason"]}
+    url = f"{reverse('atlas-locus')}?{LOCUS_TOKEN_PARAM}={token}"
+    if query is None and _title_head(title):
+        # A compound title searched whole finds little but the record itself
+        # (place#388). Which search to use is decided when the link is followed,
+        # so that the page does not wait on a search.
+        url = reverse("atlas-record-cluster", args=[place.pk])
+    return {"url": url, "source": chosen["source"], "reason": chosen["reason"]}
+
+
+def _search_finds(query: str, member: str, user) -> bool:
+    """Whether the Atlas's default name search for ``query`` returns ``member``.
+    Cached for an hour; a search that could not be made counts as no."""
+    import hashlib
+    from django.core.cache import cache
+    from api.crc_client import DEFAULT_SEARCH_SIZE, crc_search_status
+    from search.atlas_access import atlas_public
+    from search.locus import ATLAS_DEFAULT_MATCH_MODE
+
+    key = "record-cluster:" + hashlib.sha256(f"{query}\n{member}".encode()).hexdigest()
+    found = cache.get(key)
+    if found is None:
+        data, failure = crc_search_status(
+            {"qstr": query, "mode": ATLAS_DEFAULT_MATCH_MODE, "size": DEFAULT_SEARCH_SIZE},
+            user=user, allow_anonymous=atlas_public())
+        if data is None:
+            return False
+        found = any(h.get("place_id") == member for h in data.get("hits") or [])
+        cache.set(key, found, 3600)
+    return found
+
+
+@public_limits("record", page=True, slot="gateway")
+def atlas_record_cluster(request, pk):
+    """*See this record's cluster* for a compound title: search on the title's first
+    part if that search still returns this record, else on the whole title."""
+    from places.v4_landing import record_page_open_to
+    if not record_page_open_to(request.user):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+        raise Http404("Not found")
+    place = get_visible_place_or_404(request.user, pk=pk)
+    title = re.sub(r"\s+", " ", place.title or "").strip()
+    head = _title_head(title)
+    member = gateway_place_id(place)
+    query = head if head and member and _search_finds(head, member, request.user) else title
+    link = default_cluster_link(place, request.user, query=query)
+    return redirect(link["url"] if link else reverse("atlas-record", args=[place.pk]))
 
 
 def _http_url(value):

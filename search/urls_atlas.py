@@ -9,7 +9,7 @@ from search.views import (AtlasPageView, atlas_search, atlas_place,
                           atlas_boundaries, atlas_geometry,
                           atlas_registry_coverage, atlas_status,
                           atlas_locus, atlas_locus_resolve)
-from places.views_record import atlas_record_concordance, atlas_record_page
+from places.views_record import atlas_record_cluster, atlas_record_concordance, atlas_record_page
 from places.views_enrichment import (atlas_locus_environment, atlas_locus_gloss,
                                      atlas_record_environment, atlas_record_gloss,
                                      atlas_locus_wikidata, atlas_record_wikidata)
@@ -23,6 +23,7 @@ urlpatterns = [
     # place#325 Stage 2: the Record page (a contributed record by places.id)
     # and its Concordance section's JSON, beta-gated in places/views_record.py.
     path('place/<int:pk>/', atlas_record_page, name='atlas-record'),
+    path('place/<int:pk>/cluster/', atlas_record_cluster, name='atlas-record-cluster'),
     path('place/<int:pk>/concordance/', atlas_record_concordance, name='atlas-record-concordance'),
     # place#325 Stage 2 (2B): the unminted locus page, /atlas/locus/?r=<token>,
     # and the resolver its script POSTs the token to (search/locus.py).

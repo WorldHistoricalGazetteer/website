@@ -20,6 +20,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.gis.geos import Point
 from django.template.loader import get_template
+from django.urls import reverse
 from django.test import TestCase, override_settings
 from django.urls import resolve, reverse
 
@@ -287,6 +288,27 @@ class RecordPageTests(TestCase):
     @staticmethod
     def _recipe(href):
         return lr.decode_recipe_token(parse_qs(urlparse(href).query)["r"][0])
+
+    def test_a_compound_title_chooses_its_search_when_the_link_is_followed(self):
+        """place#388: "Babylon, Babylonia" searched whole finds only itself."""
+        from places.views_record import _title_head, gateway_place_id
+        self.assertEqual(_title_head("Babylon, Babylonia"), "Babylon")
+        self.assertEqual(_title_head("Memphis (Egypt)"), "Memphis")
+        self.assertEqual(_title_head("Babylon"), "")
+        self.assertEqual(_title_head("Ur, Chaldees"), "", "too short to search on")
+        self.A.title = "Alpha, Alfa"
+        self.A.save()
+        url = reverse("atlas-record-cluster", args=[self.A.pk])
+        self.assertEqual(self._default_link(self.page(self.A, self.beta).content.decode()), url)
+        member = gateway_place_id(self.A)
+        for hits, query in (([{"place_id": member}], "Alpha"), ([{"place_id": "gn:1"}], "Alpha, Alfa")):
+            from django.core.cache import cache
+            cache.clear()
+            with patch("api.crc_client.crc_search_status", return_value=({"hits": hits}, None)):
+                self.client.force_login(self.beta)
+                resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 302)
+            self.assertEqual(self._recipe(resp["Location"])["retrieval"]["query"], query)
 
     def test_default_cluster_link_uses_the_gateway_calibrated_settings(self):
         html = self.page(self.A, self.beta).content.decode()
