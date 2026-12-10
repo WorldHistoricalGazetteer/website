@@ -266,7 +266,14 @@ class HeroMap {
                 navigationControl: {position: 'top-right', showZoom: true, showCompass: false, visualizePitch: false},
                 globeControl: true,
                 globeMode: startInGlobe,
+                // North stays up and the view flat (place#378, #383): there is
+                // no compass here to undo an accidental rotate or tilt.
+                dragRotate: false,
+                pitchWithRotate: false,
+                touchPitch: false,
             });
+            this.map.touchZoomRotate?.disableRotation();
+            this.map.keyboard?.disableRotation();
 
             this.map.on('load', () => {
                 this._addOverlayLayers();

@@ -53,6 +53,13 @@ const MERGE_RELATIONS = new Set(['sameAs', 'exactMatch', 'closeMatch']);
 // default to respecting it as a cannot-link, but keep it toggleable.
 const SPLIT_RELATION = 'distinct';
 
+// Score-based merges never join records further apart than this (place#381).
+// Without it, a user who weights Name heavily gets one card for every
+// Birmingham on Earth. Like same_ns_penalty this is a browser-side rule, not
+// part of the offline calibration. Hard-link merges are unaffected, and a record
+// with no coordinates cannot be ruled out. Mirrored in search/clustering.py.
+export const MAX_MERGE_KM = 150;
+
 // Generic high-frequency names (the gateway's toponym_stoplist) are weak
 // co-reference evidence — many unrelated places share them — so the name
 // signal's weight is scaled by this factor when either hit's matched toponym
@@ -387,6 +394,26 @@ export function clusterHits(p) {
 		return false;
 	};
 
+	// Per-component coordinates, for the distance limit (seeded like nsByRoot).
+	const llByRoot = new Map();
+	for (const h of hits) {
+		const id = acc.id(h); const ll = id != null ? acc.latLng(h) : null;
+		if (!ll) continue;
+		const root = uf.find(id);
+		if (!llByRoot.has(root)) llByRoot.set(root, []);
+		llByRoot.get(root).push(ll);
+	}
+	// Would merging ra,rb put any two of their records too far apart? Checked
+	// across the whole of both, so a chain of near neighbours cannot stretch.
+	const tooFarApart = (ra, rb) => {
+		for (const x of llByRoot.get(ra) || []) {
+			for (const y of llByRoot.get(rb) || []) {
+				if (haversineKm(x[0], x[1], y[0], y[1]) > MAX_MERGE_KM) return true;
+			}
+		}
+		return false;
+	};
+
 	// Threshold merges over all in-result pairs (O(n²); fine for a result page).
 	const scored = [];
 	for (let i = 0; i < hits.length; i++) {
@@ -398,6 +425,7 @@ export function clusterHits(p) {
 	// Merge highest-composite first so cannot-link blocks the weakest links.
 	scored.sort((x, y) => y.composite - x.composite);
 	let sameNsBlocked = 0;
+	let tooFarBlocked = 0;
 	for (const s of scored) {
 		const ra = uf.find(s.a); const rb = uf.find(s.b);
 		if (ra === rb) continue;
@@ -405,9 +433,14 @@ export function clusterHits(p) {
 		// Same-gazetteer repulsion: block a merge that would put two records of
 		// one namespace in a cluster, unless THIS pair is very strong (≥ θ+margin).
 		if (sameNsMargin > 0 && s.composite < theta + sameNsMargin && wouldCollideNamespace(ra, rb)) { sameNsBlocked++; continue; }
+		if (tooFarApart(ra, rb)) { tooFarBlocked++; continue; }
 		const root = uf.union(s.a, s.b);
 		// Fold the absorbed component's namespace multiset into the surviving root.
 		const other = root === ra ? rb : ra;
+		if (other !== root && llByRoot.has(other)) {
+			llByRoot.set(root, (llByRoot.get(root) || []).concat(llByRoot.get(other)));
+			llByRoot.delete(other);
+		}
 		if (other !== root) {
 			const om = nsByRoot.get(other);
 			if (om) {
@@ -445,6 +478,7 @@ export function clusterHits(p) {
 			thresholdMerges: scored.length,
 			sameNsMargin,
 			sameNsBlocked,
+			tooFarBlocked,
 			clusterCount: clusters.length,
 		},
 	};
@@ -458,11 +492,15 @@ export function clusterHits(p) {
  * places (lower). Clamped to a sane window; falls back to `fallback` when the
  * set is too small or has no clear valley (where auto-fit would be noise).
  *
+ * The ceiling is 0.70 (place#382): two records with no hard link and no dates
+ * can score at most about 0.74, because the link signal counts against them, so
+ * a θ above that splits identical, co-located records into separate cards.
+ *
  * @returns {{theta:number, reason:'gap'|'sparse'|'no-gap', gap:number, n:number}}
  */
 export function suggestTheta(p) {
 	const fallback = p.fallback ?? 0.65;
-	const LO = p.min ?? 0.55, HI = p.max ?? 0.80;
+	const LO = p.min ?? 0.55, HI = p.max ?? 0.70;
 	const FLOOR = p.floor ?? 0.45;   // ignore clearly-unrelated pairs
 	const MIN_PAIRS = p.minPairs ?? 8;
 	const MIN_GAP = p.minGap ?? 0.03;

@@ -1195,6 +1195,10 @@ maplibregl.Map.prototype.reset = function (fly = true) {
     	this.flyTo({
       		center: this.initOptions.center,
       		zoom: this.initOptions.zoom,
+      		// Also undo what a rotate, a tilt or a padded fit left behind (place#383).
+      		bearing: this.initOptions.bearing || 0,
+      		pitch: this.initOptions.pitch || 0,
+      		padding: {top: 0, bottom: 0, left: 0, right: 0},
       		speed: 0.5,
     	});
   	} else {

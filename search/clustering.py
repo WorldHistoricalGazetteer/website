@@ -58,6 +58,8 @@ DEFAULT_PARAMS: dict = {
 MERGE_RELATIONS = frozenset({"sameAs", "exactMatch", "closeMatch"})
 SPLIT_RELATION = "distinct"
 STOPLIST_NAME_FACTOR = 0.2
+# Score-based merges never join records further apart than this (place#381).
+MAX_MERGE_KM = 150
 
 # Half-life of the spatial signal, km (spatialSignal's default argument).
 SPATIAL_HALF_LIFE_KM = 25.0
@@ -489,6 +491,20 @@ def cluster_hits(hits=None, edges=None, params=None, weights=None, theta=None,
                 return True
         return False
 
+    ll_by_root: dict = {}
+    for h in hits:
+        i = hit_id(h)
+        ll = hit_lat_lng(h) if i is not None else None
+        if ll is not None:
+            ll_by_root.setdefault(uf.find(i), []).append(ll)
+
+    def too_far_apart(ra, rb) -> bool:
+        for x in ll_by_root.get(ra, []):
+            for y in ll_by_root.get(rb, []):
+                if haversine_km(x[0], x[1], y[0], y[1]) > MAX_MERGE_KM:
+                    return True
+        return False
+
     scored: list = []
     n = len(hits)
     for i in range(n):
@@ -502,6 +518,7 @@ def cluster_hits(hits=None, edges=None, params=None, weights=None, theta=None,
     # composites keep enumeration order (i, then j).
     scored.sort(key=lambda s: -s["composite"])
     same_ns_blocked = 0
+    too_far_blocked = 0
     for s in scored:
         _check_deadline(deadline)
         ra = uf.find(s["a"])
@@ -513,8 +530,13 @@ def cluster_hits(hits=None, edges=None, params=None, weights=None, theta=None,
         if same_ns_penalty > 0 and s["composite"] < theta + same_ns_penalty and would_collide_namespace(ra, rb):
             same_ns_blocked += 1
             continue
+        if too_far_apart(ra, rb):
+            too_far_blocked += 1
+            continue
         root = uf.union(s["a"], s["b"])
         other = rb if root == ra else ra
+        if other != root and other in ll_by_root:
+            ll_by_root[root] = ll_by_root.get(root, []) + ll_by_root.pop(other)
         if other != root:
             om = ns_by_root.get(other)
             if om:
@@ -550,6 +572,7 @@ def cluster_hits(hits=None, edges=None, params=None, weights=None, theta=None,
             "thresholdMerges": len(scored),
             "sameNsMargin": same_ns_penalty,
             "sameNsBlocked": same_ns_blocked,
+            "tooFarBlocked": too_far_blocked,
             "clusterCount": len(clusters),
         },
     }

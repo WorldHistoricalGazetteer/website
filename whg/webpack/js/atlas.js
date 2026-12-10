@@ -17,7 +17,7 @@ import LayerSourcesPalette from './layerSourcesPalette';
 import AreaSearchRouter from './areaSearchRouter';
 import { startAtlasTour, hasSeenAtlasTour } from './atlasTour.js';
 import { polygonToCells, latLngToCell, cellToParent } from 'h3-js';
-import { clusterHits, suggestTheta, DEFAULT_PARAMS } from './clustering.js';
+import { clusterHits, suggestTheta, haversineKm, DEFAULT_PARAMS } from './clustering.js';
 import { ATLAS_DEFAULT_THETA, ATLAS_DEFAULT_MATCH_MODE, ATLAS_DEFAULT_CLUSTERING } from './atlas_cluster_defaults.js';
 import { encodeRecipeToken, decodeRecipeToken, recipePid, retrievalFromSearchBody, RecipeError } from './locus_recipe.js';
 import PlaceList from './atlasPlaceList.js';
@@ -2728,7 +2728,9 @@ function initiateToponymSearch(opts = {}) {
     // (preserveFacets) re-searches with the same query + updated facet filter.
     // A fresh query also re-enables θ auto-fit; a preserved re-search (facets /
     // temporal) keeps the user's manual θ if they set one.
-    if (!opts.preserveFacets) { selectedAatTypes = []; selectedTypes = []; thetaUserSet = false; thetaNeedsFit = true; }
+    if (!opts.preserveFacets) {
+        selectedAatTypes = []; selectedTypes = []; thetaUserSet = false; thetaNeedsFit = true;
+    }
     const input = document.getElementById('atlas_search_input');
     const qstr = input.value.trim();
 
@@ -2758,6 +2760,7 @@ function initiateToponymSearch(opts = {}) {
         resultsDiv.innerHTML = `<div class="p-3 text-body">${failureHtml('beta', 'Search')}</div>`;
         return;
     }
+    if (!opts.preserveFacets) frameNextAnswer = true;
     initiateGatewaySearch(options);
 }
 
@@ -2776,6 +2779,95 @@ let sameNsPenaltyOverride = ATLAS_DEFAULT_NS_PENALTY; // same-gazetteer repulsio
 let clusterFC = null;              // last plotted FeatureCollection (feature.id = hit index)
 let clusterPidToIndex = null;      // place_id → feature/hit index (for panel↔map sync)
 let lastClusters = [];             // last clusterHits() clusters (for the portal's live context)
+
+// The camera moves only for a new answer, never for a re-clustering of the same
+// one (place#378, #380): a fresh query frames its results; a re-search (facet,
+// date window, match type) moves only if nothing it returned is on screen.
+let frameNextAnswer = false;
+let framedData = null;             // the gatewayData the camera last considered
+
+// Results spread wider than this cannot usefully be shown whole (their middle is
+// open ocean, or another continent), so one cluster is framed (place#379).
+const FRAME_MAX_LNG_SPAN = 90;
+const FRAME_MAX_LAT_SPAN = 60;
+const FRAME_NEIGHBOURHOOD_KM = 200;
+
+/** A cluster's first plotted-point member, as [lon, lat]. */
+function clusterPoint(cluster) {
+    return (cluster.members.find(m => Array.isArray(m.repr_point)) || {}).repr_point;
+}
+
+/** The cluster to show when the results cannot all be shown: the one attested by
+ *  most sources, and among equals the one with most results around it. Not the
+ *  one with most records, which a river mapped as many segments would win. */
+function mainCluster(clusters) {
+    const points = clusters.flatMap(c => c.members).map(m => m.repr_point).filter(Array.isArray);
+    const rank = c => {
+        const p = clusterPoint(c);
+        return [
+            new Set(c.members.map(m => m.namespace)).size,
+            points.filter(q => haversineKm(p[1], p[0], q[1], q[0]) <= FRAME_NEIGHBOURHOOD_KM).length,
+        ];
+    };
+    return clusters.filter(clusterPoint)
+        .map(c => ({ c, r: rank(c) }))
+        .sort((x, y) => (y.r[0] - x.r[0]) || (y.r[1] - x.r[1]))
+        .map(x => x.c)[0];
+}
+
+function frameResults(fc, clusters) {
+    if (!fc.features.length || framedData === gatewayData) return;
+    framedData = gatewayData;
+    const fresh = frameNextAnswer;
+    frameNextAnswer = false;
+    // A search confined to the view must not move it: the next one reads it.
+    if (useViewport && !heroMap.isGlobeMode()) return;
+    if (!fresh) {
+        const view = heroMap.map.getBounds();
+        const onScreen = fc.features.some(f => {
+            const b = bbox(f);
+            return view.contains([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]);
+        });
+        if (onScreen) return;
+    }
+    let box = bbox(fc);
+    const confined = selectedRegions.some(r => r.geometry);
+    const wide = box[2] - box[0] > FRAME_MAX_LNG_SPAN || box[3] - box[1] > FRAME_MAX_LAT_SPAN;
+    const main = wide && !confined && mainCluster(clusters);
+    if (main) {
+        const ids = new Set(main.memberIds);
+        const features = fc.features.filter(f => ids.has(f.properties.pid));
+        if (features.length) box = bbox({ type: 'FeatureCollection', features });
+    }
+    heroMap.map.fitViewport(box, 9); // numeric maxZoom; avoid street-level on a tight result set
+}
+
+// Cards with the same name close by sit together, directly under the largest of
+// them, so a small second card is not lost far down the list (place#377). Order
+// only: nothing is merged.
+const NAMESAKE_NEARBY_KM = 25;
+
+function groupNamesakes(clusters) {
+    const name = c => String((c.members[0] || {}).title || '').split(',')[0].trim().toLocaleLowerCase();
+    const rest = clusters.slice();
+    const ordered = [];
+    while (rest.length) {
+        const lead = rest.shift();
+        ordered.push(lead);
+        const key = name(lead);
+        const p = clusterPoint(lead);
+        if (!key || !p) continue;
+        for (let i = 0; i < rest.length;) {
+            const q = clusterPoint(rest[i]);
+            if (q && name(rest[i]) === key && haversineKm(p[1], p[0], q[1], q[0]) <= NAMESAKE_NEARBY_KM) {
+                ordered.push(...rest.splice(i, 1));
+            } else {
+                i += 1;
+            }
+        }
+    }
+    return ordered;
+}
 const CLUSTER_COLLAPSIBLE_AT = 5;  // cluster cards with this many members or more get a fold toggle (place#363)
 const CLUSTER_COLLAPSE_AT = 10;    // ...and start folded from this many members
 const clusterCollapseState = new Map(); // card key (first member's pid) → user's folded? choice
@@ -3263,7 +3355,7 @@ function renderClusters() {
     const weightControls = document.getElementById('atlas_weight_controls');
     if (weightControls) weightControls.style.display = hits.length ? '' : 'none';
 
-    const { clusters, assignments, params, debug } = clusterHits({
+    const { clusters: bySize, assignments, params, debug } = clusterHits({
         hits,
         edges: gatewayData.edges || [],
         params: gatewayData.clustering_params || undefined,
@@ -3272,6 +3364,7 @@ function renderClusters() {
         sameNsPenalty: sameNsPenaltyOverride == null ? undefined : sameNsPenaltyOverride,
         stoplist: gatewayData.toponym_stoplist || [],
     });
+    const clusters = groupNamesakes(bySize);
     lastClusters = clusters;
     renderTypeFacets(gatewayData.facets);
     console.log('Atlas cluster', debug, params);
@@ -3405,9 +3498,7 @@ function renderClusters() {
     // raw hits — so it stays aligned when no-geometry hits are dropped.
     clusterPidToIndex = new Map(fc.features.map(f => [f.properties.pid, f.id]));
     heroMap.showResultFeatures(fc);
-    if (fc.features.length > 0) {
-        heroMap.map.fitViewport(bbox(fc), 9); // numeric maxZoom; avoid street-level on a tight result set
-    }
+    frameResults(fc, bySize);
 }
 
 // Search-type dropdown state → label + active item. Modes map 1:1 to the

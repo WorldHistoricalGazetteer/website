@@ -242,6 +242,33 @@ def fx_edges():
          case("hub", ["tgn:1", "osm:1"], theta=0.60, same_ns=0)])
 
 
+def fx_distance_limit():
+    """MAX_MERGE_KM (place#381): same name, name-only weights; far records stay apart,
+    a chain cannot stretch, hard links bypass it, and no coordinates never blocks."""
+    e = [100, -20, 30, 5]
+    def at(pid, ns, lat, lon):
+        return hit(pid, ns, lat, lon, [name("Birmingham", e)])
+    hits = [
+        at("gn:uk", "gn", 52.48, -1.90),
+        at("wd:ca", "wd", 43.66, -79.38),
+        at("a:0", "a", 0.0, 0.0),
+        at("b:1", "b", 0.0, 1.0),     # ~111 km from a:0
+        at("c:2", "c", 0.0, 2.0),     # ~111 km from b:1, ~222 km from a:0
+        at("d:far", "d", 10.0, 100.0),
+        at("e:linked", "e", -30.0, 20.0),
+        hit("x:nowhere", "x", names=[name("Birmingham", e)]),
+    ]
+    edges = [{"a": "d:far", "b": "e:linked", "relation_type": "sameAs"}]
+    w = {"name": 1, "spatial": 0, "temporal": 0, "type": 0, "link": 0}
+    return fixture(
+        "distance_limit",
+        "Score merges never join records more than MAX_MERGE_KM apart; hard links do; a missing coordinate never blocks.",
+        {"hits": hits, "edges": edges},
+        [case("name_only", ["gn:uk"], theta=0.65, weights=w),
+         case("chain", ["a:0"], theta=0.65, weights=w),
+         case("linked", ["d:far"], theta=0.65, weights=w)])
+
+
 def fx_same_namespace():
     """Same-gazetteer repulsion: blocked below theta+margin, allowed above; transitive collisions through a cross-namespace hub."""
     rng = random.Random(2024)
@@ -368,7 +395,7 @@ def fx_unicode_ids():
                     case("all_same_ns_blocked", ["gn:z1"], theta=0.65, same_ns=0.15)])
 
 
-SYNTHETIC = [fx_shape_berlin_three, fx_empty, fx_single, fx_degradation, fx_stoplist, fx_edges,
+SYNTHETIC = [fx_distance_limit, fx_shape_berlin_three, fx_empty, fx_single, fx_degradation, fx_stoplist, fx_edges,
              fx_same_namespace, fx_ties, fx_hundred, fx_unicode_ids]
 
 
