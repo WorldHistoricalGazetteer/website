@@ -534,6 +534,12 @@ def ds_insert(jsonld_filepath, ds, task_id, iso_years=True):
                     objs = {key: list(filter(None, [item for sublist in map(create_func, [feat]) for item in sublist]))
                             for key, (_, feat_key, create_func) in data_mappings.items()
                             if feat.get(feat_key)}
+                    # A feature with a title and no names is named by its title: a place with no
+                    # name row cannot be found by name (place#387).
+                    if not objs.get('PlaceNames') and (title or '').strip():
+                        objs['PlaceNames'] = [PlaceName(place=newpl, src_id=newpl.src_id,
+                                                        toponym=title.strip(),
+                                                        jsonb={"toponym": title.strip()})]
 
                     for model, obj_list in [(model, objs[key]) for key, (model, _, _) in data_mappings.items() if
                                             objs.get(key)]:
