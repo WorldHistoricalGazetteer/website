@@ -55,7 +55,11 @@ DEFAULT_PARAMS: dict = {
     "same_ns_penalty": 0.15,
 }
 
+# Relations that count as link evidence between two records.
 MERGE_RELATIONS = frozenset({"sameAs", "exactMatch", "closeMatch"})
+# Of those, the ones that force a merge, and chain. closeMatch does neither
+# (place#306): see _attach_close_matches.
+HARD_RELATIONS = frozenset({"sameAs", "exactMatch"})
 SPLIT_RELATION = "distinct"
 STOPLIST_NAME_FACTOR = 0.2
 # Score-based merges never join records further apart than this (place#381).
@@ -410,6 +414,58 @@ def _check_deadline(deadline):
         raise ClusterBudgetExceeded()
 
 
+def _attach_close_matches(uf, ids, edges, blocked) -> int:
+    """attachCloseMatches. closeMatch is not transitive (place#306): it may attach
+    a record that is still alone to a card, but never joins two cards. Both ends
+    must be results. "Alone" and "card" are fixed before anything is attached, so
+    an attached record cannot bring another in behind it. First, lone records
+    join the card they have most closeMatch links to (ties: the one holding the
+    earliest result); then lone records still alone pair off."""
+    order = {i: n for n, i in enumerate(ids)}
+    near: dict = {}
+    for e in edges:
+        a, b = e.get("a"), e.get("b")
+        if e.get("relation_type") != "closeMatch" or a == b or a not in order or b not in order:
+            continue
+        near.setdefault(a, set()).add(b)
+        near.setdefault(b, set()).add(a)
+    size: dict = {}
+    for i in ids:
+        root = uf.find(i)
+        size[root] = size.get(root, 0) + 1
+    lone = [i for i in ids if size[uf.find(i)] == 1 and i in near]
+    alone = set(lone)
+
+    def neighbours(i):
+        return sorted(near[i], key=order.__getitem__)
+
+    def free(a, b) -> bool:
+        return blocked is None or not blocked(uf.find(a), uf.find(b))
+
+    done: set = set()
+    attached = 0
+    for i in lone:
+        cards: dict = {}   # root -> links; insertion order = earliest result first
+        for x in neighbours(i):
+            if x in alone or not free(i, x):
+                continue
+            root = uf.find(x)
+            cards[root] = cards.get(root, 0) + 1
+        if cards:
+            uf.union(max(cards, key=cards.get), i)   # max keeps the first of equals
+            done.add(i)
+            attached += 1
+    for i in lone:
+        if i in done:
+            continue
+        x = next((o for o in neighbours(i) if o in alone and o not in done and free(i, o)), None)
+        if x is not None:
+            uf.union(i, x)
+            done.update((i, x))
+            attached += 1
+    return attached
+
+
 def cluster_hits(hits=None, edges=None, params=None, weights=None, theta=None,
                  respect_distinct: bool = True, same_ns_penalty=None, stoplist=None,
                  deadline=None) -> dict:
@@ -450,7 +506,7 @@ def cluster_hits(hits=None, edges=None, params=None, weights=None, theta=None,
     for e in edges:
         edge_index[pair_key(e.get("a"), e.get("b"))] = e
         rel = e.get("relation_type")
-        if rel in MERGE_RELATIONS:
+        if rel in HARD_RELATIONS:
             uf.union(e.get("a"), e.get("b"))      # forced merge; may pull in an off-result id
         elif rel == SPLIT_RELATION and respect_distinct:
             cannot_link.append((e.get("a"), e.get("b")))
@@ -546,6 +602,8 @@ def cluster_hits(hits=None, edges=None, params=None, weights=None, theta=None,
                 ns_by_root[root] = rm
                 del ns_by_root[other]
 
+    close_attached = _attach_close_matches(uf, ids, edges, violates_cannot_link if respect_distinct else None)
+
     by_root: dict = {}
     assignments: dict = {}
     for h in hits:
@@ -567,7 +625,8 @@ def cluster_hits(hits=None, edges=None, params=None, weights=None, theta=None,
         "debug": {
             "hitCount": len(hits),
             "edgeCount": len(edges),
-            "forcedMerges": sum(1 for e in edges if e.get("relation_type") in MERGE_RELATIONS),
+            "forcedMerges": sum(1 for e in edges if e.get("relation_type") in HARD_RELATIONS),
+            "closeAttached": close_attached,
             "cannotLinks": len(cannot_link),
             "thresholdMerges": len(scored),
             "sameNsMargin": same_ns_penalty,

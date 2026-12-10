@@ -392,3 +392,20 @@ class PortUnitTests(SimpleTestCase):
         s = C.selection_summary(out)
         self.assertIsNone(s["cluster_members"])
         self.assertEqual(s["reason"], "no_members_survive")
+
+
+class CloseMatchTests(SimpleTestCase):
+    """place#306: closeMatch attaches a lone record to one card; it never joins two or chains."""
+
+    def test_the_fixture_clusters_as_the_rule_says(self):
+        with open(os.path.join(FIXTURE_DIR, "close_match.json")) as fh:
+            data = json.load(fh)["data"]
+        out = C.cluster_hits(data["hits"], data["edges"], theta=0.99,
+                             weights={"name": 1, "spatial": 0, "temporal": 0, "type": 0, "link": 0})
+        self.assertEqual(
+            sorted(sorted(c["memberIds"]) for c in out["clusters"]),
+            [["a:1", "b:1", "c:1", "f:1"],   # f: two links here against one to Beta
+             ["d:1", "e:1"],                 # c-d closeMatch does not join the two cards
+             ["g:1", "h:1"], ["i:1"],        # a chain does not carry through
+             ["j:1"], ["k:1"]])              # linked only to an attached record; ruled distinct
+        self.assertEqual(out["debug"]["closeAttached"], 2)

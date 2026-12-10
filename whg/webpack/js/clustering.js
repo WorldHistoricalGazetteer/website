@@ -42,12 +42,16 @@ export const DEFAULT_PARAMS = Object.freeze({
 	// clears θ by this margin (the "other signals are very strong" override).
 	// Applied cluster-wide (catches transitive collisions via cross-namespace
 	// hubs), so it is a constraint in clusterHits(), not a pair penalty. 0
-	// disables it. Hard-link (sameAs/exactMatch/closeMatch) merges bypass it.
+	// disables it. Hard links (sameAs/exactMatch) and closeMatch attachments bypass it.
 	same_ns_penalty: 0.15,
 });
 
 // Hard-link relation types that force a MERGE (authoritative co-reference).
+// Relations that count as link evidence between two records.
 const MERGE_RELATIONS = new Set(['sameAs', 'exactMatch', 'closeMatch']);
+// Of those, the ones that force a merge, and chain. closeMatch does neither
+// (place#306): see attachCloseMatches.
+const HARD_RELATIONS = new Set(['sameAs', 'exactMatch']);
 // `distinct` is an explicit "not the same place" assertion. Whether it is a
 // hard split or a strong negative is an OPEN QUESTION (plan §1 / place#25);
 // default to respecting it as a cannot-link, but keep it toggleable.
@@ -321,6 +325,51 @@ export function scorePair(ha, hb, ctx) {
 }
 
 /**
+ * closeMatch is not transitive (place#306): it may attach a record that is still
+ * alone to a card, but never joins two cards. Both ends must be results.
+ * "Alone" and "card" are fixed before anything is attached, so an attached
+ * record cannot bring another in behind it. First, lone records join the card
+ * they have most closeMatch links to (ties: the one holding the earliest
+ * result); then lone records still alone pair off. Returns the number attached.
+ */
+function attachCloseMatches(uf, ids, edges, blocked) {
+	const order = new Map(ids.map((id, i) => [id, i]));
+	const near = new Map();
+	for (const e of edges) {
+		if (e.relation_type !== 'closeMatch' || e.a === e.b || !order.has(e.a) || !order.has(e.b)) continue;
+		for (const [x, y] of [[e.a, e.b], [e.b, e.a]]) {
+			if (!near.has(x)) near.set(x, new Set());
+			near.get(x).add(y);
+		}
+	}
+	const size = new Map();
+	for (const id of ids) { const r = uf.find(id); size.set(r, (size.get(r) || 0) + 1); }
+	const lone = ids.filter((id) => size.get(uf.find(id)) === 1 && near.has(id));
+	const alone = new Set(lone);
+	const neighbours = (id) => [...near.get(id)].sort((a, b) => order.get(a) - order.get(b));
+	const free = (a, b) => !blocked || !blocked(uf.find(a), uf.find(b));
+	const done = new Set();
+	let attached = 0;
+	for (const id of lone) {
+		const cards = new Map(); // root → links; insertion order = earliest result first
+		for (const x of neighbours(id)) {
+			if (alone.has(x) || !free(id, x)) continue;
+			const root = uf.find(x);
+			cards.set(root, (cards.get(root) || 0) + 1);
+		}
+		let best = null;
+		for (const [root, n] of cards) if (best === null || n > cards.get(best)) best = root;
+		if (best !== null) { uf.union(best, id); done.add(id); attached++; }
+	}
+	for (const id of lone) {
+		if (done.has(id)) continue;
+		const x = neighbours(id).find((o) => alone.has(o) && !done.has(o) && free(id, o));
+		if (x !== undefined) { uf.union(id, x); done.add(id); done.add(x); attached++; }
+	}
+	return attached;
+}
+
+/**
  * Cluster a result set. Order: (1) forced merges from authoritative hard-link
  * edges; (2) collect `distinct` cannot-link constraints; (3) threshold merges
  * over all candidate pairs whose composite ≥ θ_query and which no cannot-link
@@ -357,7 +406,7 @@ export function clusterHits(p) {
 	const cannotLink = [];
 	for (const e of (p.edges || [])) {
 		edgeIndex.set(pairKey(e.a, e.b), e);
-		if (MERGE_RELATIONS.has(e.relation_type)) {
+		if (HARD_RELATIONS.has(e.relation_type)) {
 			uf.union(e.a, e.b); // forced merge — may pull in an off-result id (1-hop)
 		} else if (e.relation_type === SPLIT_RELATION && respectDistinct) {
 			cannotLink.push([e.a, e.b]);
@@ -452,6 +501,8 @@ export function clusterHits(p) {
 		}
 	}
 
+	const closeAttached = attachCloseMatches(uf, ids, p.edges || [], respectDistinct ? violatesCannotLink : null);
+
 	// Assemble clusters (only over the actual result hits; off-result 1-hop ids
 	// that got unioned in are recorded on the cluster but not treated as hits).
 	const byRoot = new Map();
@@ -473,7 +524,8 @@ export function clusterHits(p) {
 		debug: {
 			hitCount: hits.length,
 			edgeCount: (p.edges || []).length,
-			forcedMerges: (p.edges || []).filter((e) => MERGE_RELATIONS.has(e.relation_type)).length,
+			forcedMerges: (p.edges || []).filter((e) => HARD_RELATIONS.has(e.relation_type)).length,
+			closeAttached,
 			cannotLinks: cannotLink.length,
 			thresholdMerges: scored.length,
 			sameNsMargin,

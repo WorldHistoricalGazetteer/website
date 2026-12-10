@@ -269,6 +269,33 @@ def fx_distance_limit():
          case("linked", ["d:far"], theta=0.65, weights=w)])
 
 
+def fx_close_match():
+    """closeMatch (place#306) attaches a lone record to one card and never joins two or chains."""
+    names = "Alpha Beta Gamma Delta Epsilon Zeta Eta Theta".split()
+    def at(pid, ns, who):   # one axis per name: different names score nothing
+        return hit(pid, ns, 0.0, 0.0, [name(who, [100 if n == who else 0 for n in names])])
+    hits = [
+        at("a:1", "a", "Alpha"), at("b:1", "b", "Alpha"), at("c:1", "c", "Alpha"),   # card one (sameAs)
+        at("d:1", "d", "Beta"), at("e:1", "e", "Beta"),                              # card two (sameAs)
+        at("f:1", "f", "Gamma"),                         # two links to card one, one to card two
+        at("g:1", "g", "Delta"), at("h:1", "h", "Epsilon"), at("i:1", "i", "Zeta"),  # chain g-h-i
+        at("j:1", "j", "Eta"),                           # linked only to the attached f
+        at("k:1", "k", "Theta"),                         # closeMatch to card two, but also distinct
+    ]
+    def edge(a, b, rel="closeMatch"):
+        return {"a": a, "b": b, "relation_type": rel}
+    edges = [edge("a:1", "b:1", "sameAs"), edge("b:1", "c:1", "sameAs"), edge("d:1", "e:1", "sameAs"),
+             edge("c:1", "d:1"), edge("f:1", "d:1"), edge("f:1", "a:1"), edge("f:1", "b:1"),
+             edge("g:1", "h:1"), edge("h:1", "i:1"), edge("j:1", "f:1"), edge("j:1", "off:1"),
+             edge("k:1", "d:1"), edge("e:1", "k:1", "distinct")]
+    w = {"name": 1, "spatial": 0, "temporal": 0, "type": 0, "link": 0}
+    return fixture(
+        "close_match",
+        "closeMatch attaches a lone record to the card it links to most, never joins two cards, never chains.",
+        {"hits": hits, "edges": edges},
+        [case("name_only", ["a:1"], theta=0.99, weights=w)])
+
+
 def fx_same_namespace():
     """Same-gazetteer repulsion: blocked below theta+margin, allowed above; transitive collisions through a cross-namespace hub."""
     rng = random.Random(2024)
@@ -395,7 +422,7 @@ def fx_unicode_ids():
                     case("all_same_ns_blocked", ["gn:z1"], theta=0.65, same_ns=0.15)])
 
 
-SYNTHETIC = [fx_distance_limit, fx_shape_berlin_three, fx_empty, fx_single, fx_degradation, fx_stoplist, fx_edges,
+SYNTHETIC = [fx_close_match, fx_distance_limit, fx_shape_berlin_three, fx_empty, fx_single, fx_degradation, fx_stoplist, fx_edges,
              fx_same_namespace, fx_ties, fx_hundred, fx_unicode_ids]
 
 
