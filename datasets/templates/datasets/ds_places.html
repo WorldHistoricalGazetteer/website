@@ -79,7 +79,7 @@
                             {% endif %}
                         </table>
                         <div class="">
-                            <div data-csl-json="{{ object.citation_csl }}"></div>
+                            <div data-csl-json="{% if credit %}{{ credit.csl_json }}{% else %}{{ object.citation_csl }}{% endif %}"></div>
                             <p>
                                 {% if not object.downloadable %}
                                     <span class="text-muted" data-bs-toggle="tooltip" data-bs-title="This dataset is too large to download here; please obtain it from its original source.">
@@ -203,10 +203,19 @@
                                     <td>Description</td>
                                     <td>{{ object.description }}</td>
                                 </tr>
+                                {% if credit.creators_source == "credit" %}
+                                <tr class="align-top" id="ds_credit_contributors">
+                                    <td>Contributors <a href="https://credit.niso.org/" target="_blank" rel="noopener" title="Roles from the CRediT Contributor Roles Taxonomy"><i class="fas fa-question-circle fa-xs"></i></a></td>
+                                    <td>
+                                        {% for p in credit.creators %}<div>{{ p.name }}{% if p.orcid %} <a href="{{ p.orcid }}" target="_blank" rel="noopener" title="ORCiD"><i class="fab fa-orcid"></i></a>{% endif %}{% if p.roles %} <span class="text-muted">({{ p.roles|join:", " }})</span>{% endif %}</div>{% endfor %}
+                                    </td>
+                                </tr>
+                                {% else %}
                                 <tr class="align-top">
                                     <td>Creator</td>
                                     <td>{{ object.creator }}</td>
                                 </tr>
+                                {% endif %}
                                 <tr class="align-top">
                                     <td>Uploaded/last modified</td>
                                     <td>{{ object.create_date|date:"d M Y" }} / {{ object.last_modified_text }}</td>
@@ -215,10 +224,12 @@
                                     <td>Source(s)</td>
                                     <td>{{ object.source }}</td>
                                 </tr>
+                                {% if credit.creators_source != "credit" %}
                                 <tr class="align-top">
-                                    <td>Contibutor(s)</td>
+                                    <td>Contributor(s)</td>
                                     <td>{{ object.contributors }}</td>
                                 </tr>
+                                {% endif %}
                                 <tr class="align-top">
                                     <td>Citation</td>
                                     <td>{{ object.citation }}</td>

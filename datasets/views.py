@@ -72,6 +72,7 @@ from .tasks import *
 from .utils import *
 from .utils import (get_viewable_dataset_or_404, get_editable_dataset_or_404,
                     get_manageable_dataset_or_404, ajax_dataset_gate)
+from licensing.credit import dataset_credit
 
 es = settings.ES_CONN
 User = get_user_model()
@@ -750,6 +751,9 @@ class DatasetPlacesView(DetailView, DatasetContextMixin):
             # Community record corrections (plan-record-suggestions): beta users get a "Suggest a
             # correction" affordance in the place detail popup (wb-suggest.js reads window.WHG_CAN_SUGGEST).
             "can_suggest_record": bool(me.is_authenticated and getattr(me, "can_access_beta", False)),
+            # Creators (CRediT contributions, else the free-text creator) and the
+            # citation CSL, from the builder the Atlas and the Record page use.
+            "credit": dataset_credit(ds, me, self.request),
         })
 
         return context

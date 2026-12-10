@@ -4,7 +4,8 @@ One gazetteer row for the Atlas Gazetteers panel (place#136). Expects `g`, an
 enriched registry dict carrying: id, name, description, gaz_group, dom_id,
 gazetteer_type, (optional) namespace/core/no_explore/record_count/
 temporal_extent/rights_holder/source_url, plus licence_pill / csl_json /
-download computed in search.views. Rendered identically for Reference
+download computed in search.views; a contributed row also carries creators /
+licence_note / dataset_page from its dataset (licensing.credit). Rendered identically for Reference
 (authority) and Contributed (WHG) gazetteers; the source group is carried on
 data-gaz-group for the root group-pill filter.
 {% endcomment %}
@@ -64,7 +65,10 @@ data-gaz-group for the root group-pill filter.
             <dl class="gaz-meta-dl">
                 {% if g.record_count %}<dt>Records</dt><dd>{{ g.record_count|intcomma }}</dd>{% endif %}
                 {% if g.temporal_extent %}<dt>Dates</dt><dd>{{ g.temporal_extent.0|default:"—" }} – {{ g.temporal_extent.1|default:"—" }}</dd>{% endif %}
+                {% if g.creators %}<dt>Creator{{ g.creators|length|pluralize }}</dt><dd>{{ g.creators|join:"; " }}</dd>{% endif %}
                 {% if g.rights_holder %}<dt>Rights</dt><dd>{{ g.rights_holder }}</dd>{% endif %}
+                {% if g.licence_note %}<dt>Licence</dt><dd class="gaz-licence-note">{{ g.licence_note }}</dd>{% endif %}
+                {% if g.dataset_page %}<dt>Dataset</dt><dd><a href="{{ g.dataset_page }}">Dataset page</a></dd>{% endif %}
                 {% if g.source_url %}<dt>Source</dt><dd><a href="{{ g.source_url }}" target="_blank" rel="noopener noreferrer">Visit source <i class="fas fa-arrow-up-right-from-square ms-1" style="font-size:0.7em;"></i></a></dd>{% endif %}
             </dl>
             <div class="gaz-meta-actions">

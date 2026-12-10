@@ -223,11 +223,12 @@ class RecordLayoutTemplateTests(TestCase):
 
     def test_sections_carry_the_divider(self):
         html = self.page(self.A, self.beta)
-        for id_ in ("record", "record_gloss", "concordance", "record_public_links"):
+        # record_cite: "Source, licence and citation" (licensing.credit), under the Record.
+        for id_ in ("record", "record_cite", "record_gloss", "concordance", "record_public_links"):
             m = re.search(r'<section id="%s" class="([^"]+)"' % id_, html)
             self.assertIsNotNone(m, id_)
             self.assertIn("atlas-record-divided", m.group(1).split(), id_)
-        self.assertEqual(html.count("atlas-record-divided"), 4)
+        self.assertEqual(html.count("atlas-record-divided"), 5)
 
     def test_one_explore_button(self):
         html = self.page(self.A, self.beta)

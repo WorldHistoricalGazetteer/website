@@ -193,6 +193,43 @@ def _csl_json(row):
     return json.dumps(csl)
 
 
+def _credit_pill(credit):
+    """The licence pill for a CONTRIBUTED gazetteer row, from the dataset's own
+    licence (licensing.credit): its registry row carries none. A dataset with no
+    licence recorded says so, rather than showing nothing or borrowing a licence."""
+    from licensing.credit import NO_LICENCE_TEXT
+    lic = (credit or {}).get('licence')
+    if not lic:
+        return {'cls': 'lic-unknown', 'code': '©?', 'deed': '', 'tip': NO_LICENCE_TEXT}
+    return _licence_pill({
+        'license__spdx_id': lic['spdx_id'], 'license__label': lic['label'],
+        'license__url': lic['url'],
+        'license__permits_commercial': lic.get('permits_commercial'),
+        'license__attribution_required': lic.get('attribution_required'),
+        'license__custom': lic.get('custom'),
+    })
+
+
+def _apply_dataset_credit(row, credit):
+    """Point a contributed (``whg:<pk>``) Gazetteers-panel row at its dataset's
+    credit (licensing.credit), the same as the Record page and the details panel
+    show. Without a credit (a dataset this viewer may not see) the row is left
+    without attribution; such rows are dropped before this is called."""
+    from licensing.credit import NO_LICENCE_TEXT
+    if not credit:
+        return
+    row['licence_pill'] = _credit_pill(credit)
+    # The contributor's own citation is shown verbatim; otherwise the citation
+    # tool formats the dataset's CSL (authors, year, DOI, its WHG page).
+    row['citation_text'] = credit['citation'] if credit['citation_source'] == 'contributor' else ''
+    row['csl_json'] = credit['csl_json']
+    # The free-text creator is the dataset's author, not a rights holder.
+    row['rights_holder'] = None
+    row['creators'] = [p['name'] for p in credit['creators']]
+    row['dataset_page'] = credit['page_path']
+    row['licence_note'] = '' if credit['licence_recorded'] else NO_LICENCE_TEXT
+
+
 def _dom_slug(prefix, s):
     """A DOM-id / selector-safe slug for a gazetteer row (e.g. ``ref-gn`` or
     ``con-whg-657``); registry ids like ``whg:657`` contain a colon."""
@@ -390,12 +427,18 @@ class AtlasPageView(TemplateView):
             .values_list('pk', 'downloadable')
         )
         _authed = self.request.user.is_authenticated
+        # The contributed rows' licence, credit and citation come from the
+        # DATASET (licensing.credit), as on the Record page and in the details
+        # panel: the registry rows the indexing push writes carry none.
+        from licensing.credit import dataset_credits
+        _credits = dataset_credits(_visible_pks, self.request.user, self.request)
         for row in specialist_gazetteers:
             rid = str(row.get('id') or '')
             pk = int(rid.split(':', 1)[1]) if (
                 ':' in rid and rid.split(':', 1)[1].isdigit()) else None
             row['licence_pill'] = _licence_pill(row)
             row['csl_json'] = _csl_json(row)
+            _apply_dataset_credit(row, _credits.get(pk))
             row['download'] = _specialist_download(
                 row, _ds_downloadable.get(pk), _authed)
             row['gaz_group'] = 'contributed'
@@ -435,12 +478,14 @@ class AtlasPageView(TemplateView):
                 .values_list('pk', 'downloadable')
             )
             _PENDING = {'draft', 'submitted', 'pending', 'rejected'}
+            _mine_credits = dataset_credits(_mine_pks, self.request.user, self.request)
             for row in mine:
                 rid = str(row.get('id') or '')
                 pk = int(rid.split(':', 1)[1]) if (
                     ':' in rid and rid.split(':', 1)[1].isdigit()) else None
                 row['licence_pill'] = _licence_pill(row)
                 row['csl_json'] = _csl_json(row)
+                _apply_dataset_credit(row, _mine_credits.get(pk))
                 row['download'] = _specialist_download(row, _mine_dl.get(pk), True)
                 row['gaz_group'] = 'mine'
                 row['dom_id'] = _dom_slug('mine', rid)
@@ -1131,6 +1176,10 @@ def atlas_place(request):
 
     if contributed is not None:
         place["attribution"] = contributed.attribution
+        # Creator(s), licence and citation of the dataset, from the one builder
+        # the Gazetteers panel and the Record page use (licensing.credit).
+        from licensing.credit import dataset_credit, public_credit
+        place["credit"] = public_credit(dataset_credit(contributed.dataset, request.user, request))
         # The Record page for this contributed record (place#325 Stage 2), so the
         # modal can open it; absent when the row cannot be found.
         url = _record_urls_for_hits([{"place_id": pid}]).get(pid) if atlas_open_to(request.user) else None
@@ -1329,6 +1378,13 @@ def atlas_locus_resolve(request):
             "recipe": recipe,
         }, status=500)
     data["record_urls"] = _record_urls_for_hits(data.get("hits") or [])
+    # The sources of these records and their licences (licensing.credit.source_terms,
+    # which applies this viewer's visibility again); the page lists those of the
+    # records it shows.
+    from licensing.credit import ids_in, source_terms
+    _ns, _ds = set(), set()
+    ids_in(data.get("hits") or [], _ns, _ds)
+    data["attribution"] = source_terms(_ns, _ds, request.user, request)
     return JsonResponse(data)
 
 

@@ -39,6 +39,7 @@ import { loadGlossCards, locusFetchers, mountEnvironmentCard, renderWikipediaLin
 import { edopsIconHTML } from './edopsIcon.js';
 import { wikidataButtonsHTML, bindWikidataButtons, mountNearby } from './wikidataRelated.js';
 import { linkButtonHtml } from './attest.js';
+import { mountSourceTerms } from './sourceTerms.js';
 
 const RESOLVE_TIMEOUT_MS = 35000;
 
@@ -385,6 +386,29 @@ function describeCluster(members, temporal = null) {
     }
 }
 
+// The sources of the records shown, and their licences: the server's block
+// (licensing.credit.source_terms) narrowed to the namespaces and datasets of the
+// cluster's current members.
+function showSourceTerms(attribution, members) {
+    const namespaces = new Set();
+    const datasets = new Set();
+    members.forEach((m) => {
+        const parts = String(m.place_id || '').split(':');
+        if (parts.length < 2) return;
+        const ns = parts[0].toLowerCase();
+        if (ns === 'whg') {
+            if (parts.length >= 3 && /^\d+$/.test(parts[1])) datasets.add(Number(parts[1]));
+        } else {
+            namespaces.add(ns);
+        }
+    });
+    const sources = ((attribution && attribution.sources) || []).filter((s) => (
+        s.kind === 'contributed' ? datasets.has(Number(s.id)) : namespaces.has(String(s.key).toLowerCase())));
+    mountSourceTerms(document.getElementById('locus_sources'), { sources, whg: attribution && attribution.whg }, {
+        heading: 'Sources of these records, and their licences',
+    });
+}
+
 // ── boot ───────────────────────────────────────────────────────────────────
 async function resolve(root, recipe) {
     const token = root.dataset.token;
@@ -409,6 +433,7 @@ async function resolve(root, recipe) {
     const out = resolveRecipe(recipe, data);
     renderStoplist(out.stoplist);
     renderResult(recipe, data, out);
+    showSourceTerms(data.attribution, (out.selection.cluster && out.selection.cluster.members) || []);
     bindReview(recipe, out.selection.cluster ? out.selection.cluster.memberIds.map(canonicalMemberId) : []);
     // place#325: describe the selected cluster's current members (gloss now; EDOPS on click).
     if (out.selection.cluster) {

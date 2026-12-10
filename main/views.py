@@ -2379,7 +2379,12 @@ def contactSuccessView(request, *args, **kwargs):
 
 
 def license_view(request):
-    return render(request, 'main/license.html')
+    from licensing.credit import WHG_PLATFORM_CITATION, access_date, whg_software_citation
+    return render(request, 'main/license.html', {
+        "whg_platform_citation": WHG_PLATFORM_CITATION,
+        "whg_access_date": access_date(),
+        "whg_software_citation": whg_software_citation(),
+    })
 
 
 def principles_view(request):

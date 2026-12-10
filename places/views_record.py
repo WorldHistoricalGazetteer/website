@@ -298,6 +298,21 @@ def _location_provenance(place, viewer=None):
     return {"own_geom_count": own, "added_locations": added}
 
 
+def _record_credit(request, place) -> dict:
+    """``credit`` (the dataset's, licensing.credit) and ``record_citation`` for the
+    Record page. The page has already checked the viewer may see the record, so
+    the dataset is visible; ``dataset_credit`` checks again and gives None
+    otherwise, and the page then shows no attribution block rather than a wrong one."""
+    from licensing.credit import dataset_credit, record_citation
+    from places.v4_landing import record_canonical_url
+    credit = dataset_credit(place.dataset, request.user, request)
+    if credit is None:
+        return {"credit": None, "record_citation": ""}
+    url = record_canonical_url(request, place) or request.build_absolute_uri(request.path)
+    return {"credit": credit,
+            "record_citation": record_citation(place.title, f"place:{place.pk}", credit["citation"], url)}
+
+
 @public_limits("record", page=True)
 def atlas_record_page(request, pk):
     """The Record page (beta). Anonymous: to the login page. Signed in without
@@ -321,9 +336,13 @@ def atlas_record_page(request, pk):
                  if a is not None]
     explore = explore_similar_url(place)
     links = _display_links(record.get("links"))
+    credit = _record_credit(request, place)
     context = {
         "place": place,
         "dataset": place.dataset,
+        # Source, licence, creators and how to cite (licensing.credit: the same
+        # builder as the Gazetteers panel and the Atlas details panel).
+        **credit,
         "record": record,
         "variants": [n for n in record.get("names") or [] if n.get("label")],
         "type_labels": [t["label"] for t in record.get("types") or [] if t.get("label")],
@@ -400,4 +419,17 @@ def atlas_record_concordance(request, pk):
     conc["elapsed_ms"] = elapsed_ms
     conc["provenance_labels"] = PROVENANCE_LABELS
     conc["explore_similar"] = explore_similar_url(place)
+    conc["attribution"] = concordance_attribution(conc, request)
     return JsonResponse(conc)
+
+
+def concordance_attribution(conc: dict, request) -> dict:
+    """The sources of the records the concordance (and "About this group", built
+    from it) shows, with their licences: ``licensing.credit.source_terms``, which
+    applies the viewer's visibility again, so a source withheld from this viewer
+    is not named here even if an entry slipped through."""
+    from licensing.credit import ids_in, source_terms
+    namespaces, dataset_pks = set(), set()
+    ids_in({k: v for k, v in conc.items() if k not in ("provenance_labels", "explore_similar")},
+           namespaces, dataset_pks)
+    return source_terms(namespaces, dataset_pks, request.user, request)

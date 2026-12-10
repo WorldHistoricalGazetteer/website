@@ -130,4 +130,8 @@ def render_locus_page(request, recipe, token, entry=None, status=200):
         ctx["existing_locus"] = existing_locus(recipe)
     else:
         ctx["locus_entry"] = entry_context(entry, request)
+        # How to cite it: the identifier, when it was minted, where, and when it was
+        # read (its membership is re-computed on every visit). No author is named.
+        from licensing.credit import locus_citation
+        ctx["locus_citation"] = locus_citation(entry.pid, entry.minted_at, ctx["locus_entry"]["url"])
     return render(request, "search/locus.html", ctx, status=status)

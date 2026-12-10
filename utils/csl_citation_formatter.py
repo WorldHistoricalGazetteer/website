@@ -65,7 +65,13 @@ def contributions_csl(obj):
         return []
 
 
-def csl_citation(self):
+def csl_citation(self, structured=None):
+    """CSL-JSON (a string) for a Dataset or Collection.
+
+    ``structured``: the CSL author dicts of ``self``'s Contribution rows, when
+    the caller has already fetched them for many objects at once
+    (``licensing.credit.dataset_credits``); None means "look them up". Applies
+    to ``self`` only, never to the datasets of a dataset collection."""
     try:
         # If this is a dataset collection, include all related datasets.
         if hasattr(self, 'collection_class') and self.collection_class == 'dataset':
@@ -73,13 +79,14 @@ def csl_citation(self):
         else:
             objects = [self]
 
+        given = structured
         authors = []
         for obj in objects:
             # Prefer structured CRediT contributions; fall back to the
             # free-text creator/contributors fields when there are none.
-            structured = contributions_csl(obj)
-            if structured:
-                authors.extend(structured)
+            found = given if (given is not None and obj is self) else contributions_csl(obj)
+            if found:
+                authors.extend(found)
                 continue
             if hasattr(obj, 'authors') and obj.authors:
                 authors.extend(parse_names(obj.authors))

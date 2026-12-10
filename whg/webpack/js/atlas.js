@@ -2946,13 +2946,62 @@ function openAtlasPortal(pid) {
     });
 }
 
+// The details panel's source line, licence and "how to cite". A contributed record
+// carries `credit` (licensing.credit: the same builder as the Gazetteers panel and
+// the Record page); its people are the dataset's CREATORS, never a rights holder.
+// A reference record carries the registry's attribution: rights holder, licence
+// deed and the source's own citation, verbatim (place#139).
+function licenceLinkHtml(spdx, label, url) {
+    const text = escapeHtml(spdx || label || '');
+    if (!text) return '';
+    const title = label && label !== spdx ? ` title="${escapeHtml(label)}"` : '';
+    return url
+        ? `<a class="portal-license" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer license"${title}>${text}</a>`
+        : `<span class="portal-license"${title}>${text}</span>`;
+}
+
+function portalCiteHtml(citation) {
+    if (!citation) return '';
+    return `<details class="portal-cite small mb-2"><summary>How to cite</summary>`
+        + `<p class="portal-cite-text mb-1">${escapeHtml(citation)}</p>`
+        + `<button type="button" class="btn btn-sm btn-outline-secondary portal-cite-copy" data-citation="${escapeHtml(citation)}">`
+        + `<i class="fas fa-copy me-1"></i>Copy citation</button></details>`;
+}
+
+function portalSourceHtml(place, pid) {
+    const credit = place.credit;
+    const attr = place.attribution || {};
+    let h = '';
+    if (credit) {
+        const name = credit.page_url
+            ? `<a href="${escapeHtml(credit.page_url)}" target="_blank" rel="noopener">${escapeHtml(credit.title || '')}</a>`
+            : escapeHtml(credit.title || '');
+        h += `<p class="portal-source mb-1"><strong>Source:</strong> ${name}`
+            + ` <span class="text-muted small">${escapeHtml(pid)}</span></p>`;
+        const people = (credit.creators || []).map(p => escapeHtml(p.name)).filter(Boolean);
+        if (people.length) {
+            h += `<p class="portal-source mb-1"><strong>Creator${people.length > 1 ? 's' : ''}:</strong> ${people.join('; ')}</p>`;
+        }
+        const lic = credit.licence;
+        h += `<p class="portal-source mb-1"><strong>Licence:</strong> `
+            + (lic ? licenceLinkHtml(lic.spdx_id, lic.label, lic.url)
+                   : `<span class="portal-license-none">${escapeHtml(credit.licence_note || '')}</span>`)
+            + `</p>`;
+        h += portalCiteHtml(credit.citation);
+        return h;
+    }
+    h += `<p class="portal-source mb-1"><strong>Source:</strong> ${escapeHtml(attr.name || place.namespace || '')}`;
+    if (attr.rights_holder) h += ` — © ${escapeHtml(attr.rights_holder)}`;
+    const deed = attr.license_url || attr.license__url || '';
+    if (attr.license__spdx_id) h += ` (${licenceLinkHtml(attr.license__spdx_id, attr.license__label, deed)})`;
+    h += ` <span class="text-muted small">${escapeHtml(pid)}</span></p>`;
+    h += portalCiteHtml(attr.citation_text || '');
+    return h;
+}
+
 function renderPortal(place, pid) {
     document.getElementById('atlas_portal_title').textContent = place.title || pid;
-    const attr = place.attribution || {};
-    let h = `<p class="portal-source"><strong>Source:</strong> ${escapeHtml(attr.name || place.namespace || '')}`;
-    if (attr.rights_holder) h += ` — ${escapeHtml(attr.rights_holder)}`;
-    if (attr.license__spdx_id) h += ` <span class="portal-license">(${escapeHtml(attr.license__spdx_id)})</span>`;
-    h += ` <span class="text-muted small">${escapeHtml(pid)}</span></p>`;
+    let h = portalSourceHtml(place, pid);
     // A contributed record has a beta Record page (place#325 Stage 2); the
     // server says where when the row can be found.
     if (place.record_url && String(place.record_url).startsWith('/atlas/')) {
@@ -3001,7 +3050,12 @@ function renderPortal(place, pid) {
     // that lack geometry and so open in this overlay instead of a popup.
     const attest = renderAttestControl(pid, place.title || pid);
     if (attest) h += `<div class="portal-actions mt-2 pt-2 border-top">${attest}</div>`;
-    document.getElementById('atlas_portal_body').innerHTML = h;
+    const portalBody = document.getElementById('atlas_portal_body');
+    portalBody.innerHTML = h;
+    portalBody.querySelectorAll('.portal-cite-copy').forEach(btn => btn.addEventListener('click', () => {
+        try { navigator.clipboard.writeText(btn.dataset.citation || ''); } catch (e) { /* no clipboard */ }
+        showCopyToast('Citation copied to clipboard.');
+    }));
     // Advisory tooltips (e.g. the disabled-anon Attest explanation) need their own
     // instance so they survive the "Show control tooltips" opt-out.
     try {

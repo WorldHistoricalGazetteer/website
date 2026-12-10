@@ -159,6 +159,8 @@
       </p>
       <p class="small text-muted mb-1">Minted {{ locus_entry.minted_at|date:"Y-m-d H:i" }} UTC{% if locus_entry.minted_by %} by {{ locus_entry.minted_by }}{% endif %}.
         Cite as <code class="locus-cite">{{ locus_entry.url }}</code></p>
+      {% if locus_citation %}<p class="small mb-1" id="locus_citation"><strong>How to cite:</strong> {{ locus_citation }}
+        <span class="text-muted">Give the access date: the records it names change over time.</span></p>{% endif %}
       {% else %}
       <p class="locus-promise">
         <strong>This page is shareable but not permanent.</strong> It carries a recipe, not an identifier:
@@ -194,6 +196,8 @@
     <div id="locus_result" class="locus-result" aria-live="polite">
       <p class="locus-status"><i class="fas fa-spinner fa-spin me-1"></i>Re-running the recipe…</p>
     </div>
+    {# Filled by locus.js from the resolver's "attribution" block (licensing.credit.source_terms). #}
+    <div id="locus_sources" class="locus-sources small" hidden></div>
   </section>
 
   {% if user.can_access_beta or public_sections %}

@@ -48,7 +48,7 @@
       <div>
         <h1 class="h3 mb-1">{{ place.title }}</h1>
         <p class="text-muted mb-0">
-          A record in <strong>{{ dataset.title }}</strong>{% if dataset.creator %}, by {{ dataset.creator }}{% endif %}:
+          A record in <strong>{% if credit %}<a href="{{ credit.page_path }}" id="record_dataset_link">{{ dataset.title }}</a>{% else %}{{ dataset.title }}{% endif %}</strong>{% if credit.creators %}, by {% for p in credit.creators %}{{ p.name }}{% if not forloop.last %}; {% endif %}{% endfor %}{% endif %}:
           one contributor's account of a place.
         </p>
       </div>
@@ -220,6 +220,54 @@
     {% endif %}
   </section>
 
+  {% if credit %}
+  {% comment %}
+    Source, licence and how to cite this record: licensing.credit, the same builder as the
+    Atlas Gazetteers panel and details panel, so the three cannot disagree. A dataset with no
+    licence recorded says so (no licence is invented); WHG's own overlay is stated alongside,
+    never instead.
+  {% endcomment %}
+  <section id="record_cite" class="atlas-record-section atlas-record-divided" aria-labelledby="record_cite_heading">
+    <h2 id="record_cite_heading" class="h5">Source, licence and citation</h2>
+    <dl class="row atlas-record-facts mb-2">
+      <dt class="col-sm-3">Dataset</dt>
+      <dd class="col-sm-9"><a href="{{ credit.page_path }}">{{ credit.title }}</a>{% if credit.doi_url %} · <a href="{{ credit.doi_url }}" target="_blank" rel="noopener noreferrer">doi:{{ credit.doi }}</a>{% endif %}</dd>
+      {% if credit.creators %}
+        <dt class="col-sm-3">Creator{{ credit.creators|length|pluralize }}</dt>
+        <dd class="col-sm-9" id="record_creators">
+          {% for p in credit.creators %}<span class="record-creator">{{ p.name }}{% if p.orcid %} <a href="{{ p.orcid }}" target="_blank" rel="noopener noreferrer" title="ORCiD"><i class="fab fa-orcid"></i></a>{% endif %}{% if p.roles %} <span class="text-muted small">({{ p.roles|join:", " }})</span>{% endif %}</span>{% if not forloop.last %}; {% endif %}{% endfor %}
+        </dd>
+      {% endif %}
+      <dt class="col-sm-3">Licence</dt>
+      <dd class="col-sm-9" id="record_licence">
+        {% if credit.licence %}
+          {% if credit.licence.url %}<a href="{{ credit.licence.url }}" target="_blank" rel="noopener noreferrer license">{{ credit.licence.label }}</a>{% else %}{{ credit.licence.label }}{% endif %} ({{ credit.licence.spdx_id }})
+          {% if credit.rights_statement %}<div class="small text-muted">Additional conditions stated by the rights holder: {{ credit.rights_statement }}</div>{% endif %}
+        {% else %}
+          <span class="record-licence-none">{{ credit.licence_note }}</span>
+        {% endif %}
+        {% if credit.overlay %}<div class="small text-muted">WHG's own contribution (its Links between records and the aggregation itself) is offered under <a href="{{ credit.overlay.url }}" target="_blank" rel="noopener noreferrer license">{{ credit.overlay.label }}</a>, alongside the dataset's terms and never instead of them.</div>{% endif %}
+      </dd>
+    </dl>
+    <h3 class="h6 mb-1">How to cite this record</h3>
+    <p class="mb-1" id="record_citation">{{ record_citation }}</p>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="record_citation_copy" data-citation="{{ record_citation }}">
+      <i class="fas fa-copy me-1"></i>Copy citation
+    </button>
+    <script type="text/javascript">
+      (function () {
+        var btn = document.getElementById('record_citation_copy');
+        if (!btn) return;
+        btn.addEventListener('click', function () {
+          try { navigator.clipboard.writeText(btn.getAttribute('data-citation') || ''); } catch (e) { return; }
+          btn.innerHTML = '<i class="fas fa-check me-1"></i>Copied';
+        });
+      })();
+    </script>
+    <p class="small text-muted mt-2 mb-0">The dataset's own citation, {% if credit.citation_source == "contributor" %}as its contributor gives it{% else %}built from its metadata{% endif %}: <span id="record_dataset_citation">{{ credit.citation }}</span></p>
+  </section>
+  {% endif %}
+
   {% if user.can_access_beta or enrichment_public %}
   {% comment %}
     place#325 Stage 3: beta users always; everyone else only with the v4 release switch
@@ -254,6 +302,8 @@
       <span>Looking up the Links about this record&hellip;</span>
     </div>
     <div id="concordance_body" hidden></div>
+    {# Filled by atlasRecord.js from the concordance's "attribution" block (licensing.credit.source_terms). #}
+    <div id="concordance_sources" class="conc-sources small" hidden></div>
   </section>
 
   {% if public_links_shown %}

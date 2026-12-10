@@ -50,6 +50,7 @@ import { loadGlossCards, mountEnvironmentCard, recordFetcher, recordKindFetcher,
 import { wikidataButtonsHTML, bindWikidataButtons, mountNearby } from './wikidataRelated.js';
 import '../css/atlasRecord.css';
 import { politeFetch } from './politeFetch.js';
+import { mountSourceTerms } from './sourceTerms.js';
 import { attestationProvenanceHtml, isLinkEnabled, isLinkableId, linkButtonHtml, setLinkDoneHandler } from './attest.js';
 
 const state = (window.__whgRecord = { concordance: 'loading', mapDrawn: 0, mapped: 0, stacks: 0, baseMap: null,
@@ -616,6 +617,11 @@ function render(root, data) {
     }
     status.hidden = true;
     body.hidden = false;
+    // Whose records these are, and on what terms (licensing.credit.source_terms).
+    mountSourceTerms(document.getElementById('concordance_sources'), data.attribution, {
+        heading: 'Sources of the records on this page, and their licences',
+        intro: 'The records in the Concordance and in "About this group" come from these sources, each under its own terms.',
+    });
     syncSections();
     followHash(true);           // a #concordance_tier* link that arrived before the lists did
 }
