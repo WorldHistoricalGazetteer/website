@@ -628,7 +628,7 @@ def _withhold_hidden_dataset_scope(options, user):
     if not ids:
         return None
     hidden = hidden_datasets(user)
-    kept = [n for i, n in enumerate(requested) if not (i in ids and ids[i] in hidden.pks)]
+    kept = [n for i, n in enumerate(requested) if not (i in ids and hidden.hides_pk(ids[i]))]
     if kept:
         options["namespaces"] = kept
         return None
@@ -855,9 +855,8 @@ def _facets_may_count_hidden_datasets(data, options, refs) -> bool:
     if not refs.datasets:
         return False
     from api.models import GazetteerRegistryEntry
-    indexed = GazetteerRegistryEntry.objects.filter(
-        id__in=[f"whg:{pk}" for pk in refs.datasets.pks])
-    return indexed.exists()
+    indexed = GazetteerRegistryEntry.objects.filter(id__startswith="whg:").values_list("id", flat=True)
+    return any(refs.datasets.hides_contributed_id(f"{i}:x") for i in indexed)
 
 
 def restrict_public_places(places, user):

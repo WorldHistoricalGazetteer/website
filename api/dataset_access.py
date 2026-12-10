@@ -212,12 +212,23 @@ class HiddenDatasets:
     per request (one query) so that a search-like surface can drop hits in
     Python — by the ``dataset`` label a legacy ES doc carries, or by the
     ``<dataset_id>`` inside a gateway ``whg:<dataset_id>:<src_id>`` id —
-    without a query per hit."""
+    without a query per hit.
+
+    A pk this database has no row for is withheld too (place#371): the search
+    index is shared and outlives rows, and dev reads prod's with its own
+    database, so "not known to be private" is not "public". ``visible`` is None
+    for a user who sees everything."""
     pks: frozenset
     labels: frozenset
+    visible: Optional[frozenset] = None
 
     def __bool__(self):
-        return bool(self.pks)
+        return self.visible is not None or bool(self.pks)
+
+    def hides_pk(self, pk: int) -> bool:
+        if self.visible is None:
+            return pk in self.pks
+        return pk not in self.visible
 
     def hides_contributed_id(self, pid: str) -> bool:
         """True when ``pid`` names a dataset this user may not see — or names
@@ -226,7 +237,7 @@ class HiddenDatasets:
         parsed = parse_contributed_id(pid)
         if parsed is None:
             return True
-        return parsed[0] in self.pks
+        return self.hides_pk(parsed[0])
 
     def es_filter(self) -> Optional[dict]:
         """The clause a legacy-index query adds to its ``bool.filter`` — a
@@ -245,16 +256,22 @@ def hidden_datasets(user) -> HiddenDatasets:
     """Everything ``user`` may not see, in one query. Non-public datasets
     number in the hundreds (343 on prod, 2026-09-30), far below ES's terms
     limit, and the set is smaller still for a signed-in contributor."""
+    from django.db.models import Exists, OuterRef
     from datasets.models import Dataset
     q = visible_datasets_q(user)
     if not q.children:  # an unconstrained Q: the user sees everything
         return _NOTHING_HIDDEN
-    rows = Dataset.objects.exclude(q).values_list("id", "label")
-    pks, labels = set(), set()
-    for pk, label in rows:
-        pks.add(pk)
-        labels.add(label)
-    return HiddenDatasets(frozenset(pks), frozenset(labels))
+    rows = Dataset.objects.annotate(
+        seen=Exists(Dataset.objects.filter(pk=OuterRef("pk")).filter(q))
+    ).values_list("id", "label", "seen")
+    pks, labels, visible = set(), set(), set()
+    for pk, label, seen in rows:
+        if seen:
+            visible.add(pk)
+        else:
+            pks.add(pk)
+            labels.add(label)
+    return HiddenDatasets(frozenset(pks), frozenset(labels), frozenset(visible))
 
 
 def hidden_dataset_labels(user) -> list[str]:

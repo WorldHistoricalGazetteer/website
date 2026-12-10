@@ -146,6 +146,10 @@ class _Fixture(TestCase):
             cls.private = Dataset.objects.create(
                 owner=cls.owner, label="lc_private", title="Private ds", description="D", creator="A Contributor",
                 public=False, ds_status="uploaded", uri_base="https://example.org/places/")
+            # "Some other dataset": it needs a row, as a pk with none is withheld (place#371).
+            cls.other = Dataset.objects.create(
+                owner=cls.owner, label="lc_other", title="Other ds", description="D", creator="A Contributor",
+                public=True, ds_status="indexed", uri_base="https://example.org/places/")
         cls.place = Place.objects.create(title="Compatville", src_id="lc1", dataset=cls.ds, ccodes=["GB"],
                                          minmax=[1500, 1600], timespans=[[1500, 1600]], fclasses=["P"])
         PlaceName.objects.create(place=cls.place, toponym="Compatville", jsonb={"toponym": "Compatville"})
@@ -309,7 +313,7 @@ class CompatModeTests(_Fixture):
             return {"_id": pk, "_score": 3.0, "_source": {"place_id": pk, "dataset": label, "src_id": src_id,
                                                           "title": "Compatville", "ccodes": ["GB"]}}
 
-        gw_hits = [gw("gn:2643743"), gw(f"whg:{self.ds.id}:lc9"), gw("whg:99999:z")]
+        gw_hits = [gw("gn:2643743"), gw(f"whg:{self.ds.id}:lc9"), gw(f"whg:{self.other.id}:z")]
         legacy_hits = [legacy(str(self.place.id), "lc_ds", "lc1"), legacy("8000001", "other_ds", "o1")]
 
         def fake_crc(query, user=None, namespaces=None, meta=None):
@@ -339,7 +343,7 @@ class CompatModeTests(_Fixture):
                 key = url.strip("/").split("/")[1]
                 ids = [f["id"] for f in self.assertCompat(self._through_reconcile(url, base), key)["features"]]
                 self.assertIn("place:gn:2643743", ids)
-                self.assertIn("place:whg:99999:z", ids)
+                self.assertIn(f"place:whg:{self.other.id}:z", ids)
                 old_rule = sorted(i for i in ids if i.startswith(lc))
                 self.assertEqual(old_rule, expected)
                 body = self.assertCompat(self._through_reconcile(url, {**base, **ds_param}), key)

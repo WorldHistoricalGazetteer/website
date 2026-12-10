@@ -229,14 +229,17 @@ class LocusPublicTests(_Base):
 
     def test_search_echo_is_what_was_asked_so_a_locus_link_can_be_made(self):
         # Narrowed to a source list naming datasets: the gateway gets it, the echo does not.
-        narrowed = patch("search.views._visible_dataset_scope", return_value=["whg:5"])
+        from datasets.models import Dataset
+        # A real dataset: a pk with no row is withheld.
+        source = f"whg:{Dataset.objects.get(label='pe325_a').pk}"
+        narrowed = patch("search.views._visible_dataset_scope", return_value=[source])
         for user in self.public_users():
             for asked in ({}, {"namespaces": ["gn", "whg"]}):
                 gateway = FakeGateway()
                 with narrowed, patch(POST, side_effect=gateway):
                     r = self.post("/atlas/search/", {"qstr": "Berlin", "mode": "fuzzy", **asked}, user)
                 self.assertEqual(r.status_code, 200, r.content)
-                self.assertIn("whg:5", gateway.bodies[-1]["namespaces"])
+                self.assertIn(source, gateway.bodies[-1]["namespaces"])
                 echo = r.json()["request"]
                 self.assertEqual(echo.get("namespaces"), asked.get("namespaces"))
                 self.assertEqual(echo["query"], "Berlin")

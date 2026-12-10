@@ -960,3 +960,20 @@ class ReviewFixTests(VisibilityMatrixBase):
         self.assertEqual(TraceAnnotation.objects.get(collection=self.pl_coll, owner=beta, place=pub).note, "new note")
         # the owner's annotations were never the publisher's to touch
         self.assertEqual(TraceAnnotation.objects.filter(collection=self.pl_coll, owner=self.users["owner"]).count(), 3)
+
+
+class UnknownDatasetTests(TestCase):
+    """place#371: the search index outlives rows, and dev reads prod's index
+    with its own database, so a pk with no row here must not be served."""
+
+    def test_a_dataset_with_no_row_is_withheld_even_when_nothing_is_private(self):
+        from datasets.models import Dataset
+        owner = get_user_model().objects.create_user(
+            username="u-unknown", email="u-unknown@example.org", password="x",
+            given_name="Un", surname="Known")
+        ds = Dataset.objects.create(owner=owner, title="Here", label="here", public=True)
+        Dataset.objects.exclude(pk=ds.pk).filter(public=False).delete()
+        hidden = hidden_datasets(AnonymousUser())
+        self.assertTrue(hidden, "there is still something to check")
+        self.assertFalse(hidden.hides_contributed_id(f"whg:{ds.pk}:1"))
+        self.assertTrue(hidden.hides_contributed_id(f"whg:{ds.pk + 1000}:1"))
