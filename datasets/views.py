@@ -1000,6 +1000,7 @@ class DatasetCreateEmptyView(LoginRequiredMixin, CreateView, FileHandlingMixin):
         dsobj = form.save(commit=False)
 
         # Set defaults
+        dsobj.owner = user
         dsobj.ds_status = 'format_ok'
         dsobj.numrows = 0
         dsobj.numlinked = 0

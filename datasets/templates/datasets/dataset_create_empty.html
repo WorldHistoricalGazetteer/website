@@ -70,15 +70,9 @@
             <td><b>Web page</b></td>
             <td>{{ form.webpage }}</td>
           </tr>
-          <tr>
-            <td><b>Public?</b></td>
-            <td>{%if form.public == true%}Yes{%endif%}
-              <a href="#"><span data-whg-modal="/media/help/going_public_ds.html">Making a dataset public. <i class="fas fa-question-circle linky"></i></span></a></td>
-          </tr>
           <tr><td class="my-0 small">&#x02733;<i><b> required</b></i></td><td></td></tr>
         </table>
         <!-- status, format, delimiter, numrows, header  -->
-        <input type="hidden" name="owner" value='{{ user.id }}'></input>
         <input type="hidden" name="datatype" value="place"></input>
         <input type="hidden" name="rev" value=1></input>
         <input type="hidden" name="df_status" value='dummy'></input>

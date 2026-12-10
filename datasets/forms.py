@@ -296,8 +296,10 @@ class DatasetDetailModelForm(forms.ModelForm):
 class DatasetCreateEmptyModelForm(forms.ModelForm):
     class Meta:
         model = Dataset
-        fields = ('owner', 'id', 'title', 'label', 'datatype', 'description', 'uri_base', 'public',
-                  'creator', 'contributors', 'source', 'webpage', 'image_file', 'featured', 'ds_status')
+        # Not 'owner', 'public' or 'featured': anyone signed in can post this
+        # form, so they are never read from it.
+        fields = ('id', 'title', 'label', 'datatype', 'description', 'uri_base',
+                  'creator', 'contributors', 'source', 'webpage', 'image_file', 'ds_status')
 
         widgets = {
             'description': forms.Textarea(attrs={
@@ -308,7 +310,6 @@ class DatasetCreateEmptyModelForm(forms.ModelForm):
             'label': forms.TextInput(attrs={'placeholder': '20 char max; no spaces', 'size': 22}),
             'creator': forms.TextInput(attrs={'size': 45}),
             'source': forms.TextInput(attrs={'size': 45}),
-            'featured': forms.TextInput(attrs={'size': 4}),
             'webpage': forms.URLInput(attrs={'size': 45, 'placeholder': 'Project home page, if any'})
         }
 
