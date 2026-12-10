@@ -15,10 +15,11 @@ from unittest.mock import patch
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.contenttypes.models import ContentType
 from django.db import connection
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 
 from licensing import credit as C
+from places.link_addresses import addressed_links
 from search.tests_atlas_public_pages import GATEWAY, LOCMEM, ROOMY, _Base
 
 PUBLIC = dict(CACHES=LOCMEM, EDOP_ENABLED=True, V4_LANDING_ENABLED=False, ATLAS_PUBLIC=True,
@@ -339,3 +340,28 @@ class MintedLocusCitationTests(_CreditFixture):
         with patch(POST, side_effect=FakeGateway()):
             unminted = self.client.get("/atlas/locus/", {"r": __import__("search.tests_locus", fromlist=["token"]).token()})
         self.assertNotContains(unminted, 'id="locus_citation"')
+
+
+class LinkAddressTests(SimpleTestCase):
+    """The details panel's links go somewhere (place#371 walkthrough)."""
+
+    def test_identifiers_become_addresses_and_empty_ones_are_dropped(self):
+        got = addressed_links([{"type": "closeMatch", "identifier": i} for i in (
+            "wd:Q5684", "gn:98228", "tgn:7002626", "pl:893951", "gnd:4004101-3",
+            "loc:sh86001922", "viaf:146198874", "https://example.org/x",
+            "wd:None", "", "abc:1", "javascript:alert(1)", "wd:Q1/../x")])
+        self.assertEqual([x["href"] for x in got], [
+            "https://www.wikidata.org/wiki/Q5684", "https://www.geonames.org/98228",
+            "https://vocab.getty.edu/page/tgn/7002626", "https://pleiades.stoa.org/places/893951",
+            "https://d-nb.info/gnd/4004101-3", "https://id.loc.gov/authorities/subjects/sh86001922",
+            "https://viaf.org/viaf/146198874", "https://example.org/x", "", "", ""])
+
+
+class LicensePageTests(TestCase):
+    def test_a_visit_gets_a_page_and_the_dialog_gets_a_fragment(self):
+        page = self.client.get("/license/", HTTP_SEC_FETCH_DEST="document").content.decode()
+        self.assertIn("<title>WHG :: Licensing</title>", page)
+        self.assertIn("How to cite WHG", page)
+        fragment = self.client.get("/license/", HTTP_SEC_FETCH_DEST="empty").content.decode()
+        self.assertNotIn("<html", fragment)
+        self.assertIn("How to cite WHG", fragment)

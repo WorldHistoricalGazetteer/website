@@ -2387,7 +2387,11 @@ def contactSuccessView(request, *args, **kwargs):
 
 def license_view(request):
     from licensing.credit import WHG_PLATFORM_CITATION, access_date, whg_software_citation
-    return render(request, 'main/license.html', {
+    # The footer opens this as a fragment in a dialog; a visit to the address itself
+    # (from /development/ or the documentation) gets it as a page of the site.
+    template = ('main/license_page.html' if request.headers.get("Sec-Fetch-Dest") == "document"
+                else 'main/license.html')
+    return render(request, template, {
         "whg_platform_citation": WHG_PLATFORM_CITATION,
         "whg_access_date": access_date(),
         "whg_software_citation": whg_software_citation(),

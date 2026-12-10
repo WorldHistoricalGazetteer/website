@@ -1174,6 +1174,10 @@ def atlas_place(request):
     if not is_beta(request.user):
         _restrict_public_place(place, request.user)
 
+    if isinstance(place.get("links"), list):
+        from places.link_addresses import addressed_links
+        place["links"] = addressed_links(place["links"])
+
     if contributed is not None:
         place["attribution"] = contributed.attribution
         # Creator(s), licence and citation of the dataset, from the one builder

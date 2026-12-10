@@ -3025,8 +3025,11 @@ function renderPortal(place, pid) {
         h += `<p class="mb-1"><strong>Links:</strong></p><ul class="portal-links">`;
         links.forEach(l => {
             const id = l.identifier || l.uri || '';
-            h += `<li><span class="text-muted">${escapeHtml(l.type || 'seeAlso')}:</span> `
-                + `<a href="${escapeHtml(id)}" target="_blank" rel="noopener">${escapeHtml(id)}</a></li>`;
+            // The server gives `href` only where the identifier has a web address.
+            const name = l.href
+                ? `<a href="${escapeHtml(l.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(id)}</a>`
+                : escapeHtml(id);
+            h += `<li><span class="text-muted">${escapeHtml(l.type || 'seeAlso')}:</span> ${name}</li>`;
         });
         h += `</ul>`;
     }

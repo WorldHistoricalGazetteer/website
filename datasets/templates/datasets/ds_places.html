@@ -79,6 +79,15 @@
                             {% endif %}
                         </table>
                         <div class="">
+                            {% if credit %}
+                                <p class="mb-1 small" id="ds_licence"><strong>Licence:</strong>
+                                    {% if credit.licence %}
+                                        {% if credit.licence.url %}<a href="{{ credit.licence.url }}" target="_blank" rel="noopener noreferrer license">{{ credit.licence.label }}</a>{% else %}{{ credit.licence.label }}{% endif %} ({{ credit.licence.spdx_id }})
+                                    {% else %}
+                                        {{ credit.licence_note }}
+                                    {% endif %}
+                                </p>
+                            {% endif %}
                             <div data-csl-json="{% if credit %}{{ credit.csl_json }}{% else %}{{ object.citation_csl }}{% endif %}"></div>
                             <p>
                                 {% if not object.downloadable %}
