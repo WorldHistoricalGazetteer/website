@@ -110,6 +110,24 @@ class NormaliseBboxTests(SimpleTestCase):
         out = normalise_query_params({"query": "Venice", "bbox": [7, 44, 14, 47]})
         self.assertEqual(out["bounds"], bbox_to_polygon([7, 44, 14, 47]))
 
+    def test_every_member_of_a_geometry_collection_applies(self):
+        """place#385: only the first was kept, and the rest were dropped in silence."""
+        one, two = bbox_to_polygon([7, 44, 14, 47]), bbox_to_polygon([20, 44, 24, 47])
+        send = lambda *g: normalise_query_params(
+            {"query": "Venice", "bounds": {"type": "GeometryCollection", "geometries": list(g)}})["bounds"]
+        self.assertEqual(send(one, two), {"type": "GeometryCollection", "geometries": [one, two]})
+        self.assertEqual(send(one), one)
+
+    def test_a_point_or_line_in_a_geometry_collection_is_refused(self):
+        area = bbox_to_polygon([7, 44, 14, 47])
+        for other in ({"type": "Point", "coordinates": [8, 45]},
+                      {"type": "LineString", "coordinates": [[8, 45], [9, 46]]}):
+            with self.subTest(other=other["type"]):
+                with self.assertRaises(ValueError) as ctx:
+                    normalise_query_params({"query": "Venice", "bounds": {
+                        "type": "GeometryCollection", "geometries": [area, other]}})
+                self.assertIn("Polygon or MultiPolygon", str(ctx.exception))
+
     def test_bounds_still_works_untouched(self):
         """The companion: the existing parameter must be unaffected."""
         poly = {"type": "Polygon", "coordinates": [[[7, 44], [14, 44], [14, 47], [7, 47], [7, 44]]]}

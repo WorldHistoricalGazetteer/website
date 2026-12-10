@@ -1716,8 +1716,16 @@ def normalise_query_params(params):
                     bounds = {"type": raw_bounds["type"], "coordinates": raw_bounds["coordinates"]}
                 # Accept GeometryCollection with a geometries array
                 elif raw_bounds.get("geometries"):
-                    geom = raw_bounds["geometries"][0]
-                    bounds = {"type": geom["type"], "coordinates": geom["coordinates"]}
+                    # Every member applies (place#385). Areas only: given a point or a line among
+                    # them, the gateway cannot fill the collection and shrinks it to a single cell.
+                    members = raw_bounds["geometries"]
+                    if any(g["type"] not in ("Polygon", "MultiPolygon") for g in members):
+                        raise ValueError(
+                            "every member of a GeometryCollection must be a Polygon or MultiPolygon"
+                        )
+                    members = [{"type": g["type"], "coordinates": g["coordinates"]} for g in members]
+                    bounds = members[0] if len(members) == 1 else {
+                        "type": "GeometryCollection", "geometries": members}
                 else:
                     raise ValueError(
                         "Bounds must be a GeoJSON Polygon/MultiPolygon or a "

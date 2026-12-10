@@ -147,7 +147,9 @@ End year for temporal filtering (default: current year). Must be ≥ `start` yea
 Restrict results to ISO 3166-1 alpha-2 country codes. Format: `["US","GB"]`.
 
 **`bounds`** *(object)*
-GeoJSON geometry collection for spatial restriction. Ignored if circular search parameters are provided.
+A GeoJSON `Polygon`, `MultiPolygon`, or `GeometryCollection` of these, for spatial restriction. A place in
+any member of a collection qualifies; points and lines are rejected. Ignored if circular search parameters
+are provided.
 Example: `{"type":"Polygon","coordinates":[[[lon,lat],[lon,lat],...]]})`
 
 **`bbox`** *(array | string)*
