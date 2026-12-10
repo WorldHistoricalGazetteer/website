@@ -3526,6 +3526,31 @@ function selectedRegionsCollection() {
     };
 }
 
+// The visible map as a search region the gateway reads as written (place#385).
+// An edge over 180° of longitude is taken to go the short way round, so a point
+// is put at least every 90°, and a flat map showing past ±180 is wrapped into a
+// box either side. Null when the whole world is in view: nothing to constrain.
+const VIEWPORT_STEP_DEG = 90;
+
+function viewportBounds([west, south, east, north]) {
+    if (east - west >= 360) return null;
+    const box = (w, e) => {
+        const count = Math.max(1, Math.ceil((e - w) / VIEWPORT_STEP_DEG));
+        const xs = Array.from({ length: count + 1 }, (_, i) => w + (i * (e - w)) / count);
+        const ring = [
+            ...xs.map(x => [x, south]),
+            ...xs.slice().reverse().map(x => [x, north]),
+            [w, south],
+        ];
+        return { type: 'Polygon', coordinates: [ring] };
+    };
+    const wrap = x => ((((x + 180) % 360) + 360) % 360) - 180;
+    const w = wrap(west);
+    const e = w + (east - west);
+    if (e <= 180) return box(w, e);
+    return { type: 'GeometryCollection', geometries: [box(w, 180), box(-180, e - 360)] };
+}
+
 function gatherToponymOptions(qstr) {
     const treeIds = typeTree ? typeTree.getSelectedIdentifiers() : [];
 
@@ -3537,17 +3562,9 @@ function gatherToponymOptions(qstr) {
     if (useViewport && !heroMap.isGlobeMode()) {
         // Viewport constraint: use current map viewport as a bounding polygon
         const bb = heroMap.getBBox(); // [west, south, east, north]
-        if (bb) {
-            bounds = {
-                type: 'Polygon',
-                coordinates: [[
-                    [bb[0], bb[1]],
-                    [bb[2], bb[1]],
-                    [bb[2], bb[3]],
-                    [bb[0], bb[3]],
-                    [bb[0], bb[1]],
-                ]],
-            };
+        const visible = bb && viewportBounds(bb);
+        if (visible) {
+            bounds = visible;
             spatialMode = 'region';
         } else {
             bounds = { type: 'GeometryCollection', geometries: [] };
