@@ -1036,7 +1036,7 @@ def wb_gazetteer_group_view(request):
 # each is in the commit that last changed this list). Re-check before re-dating: do not carry a
 # number forward unmeasured. v4.0 timing is "early 2027", a direction, not a date (SG 2026-09-28).
 # Optional item keys: version, staff, links (a list of {"url", "label"}).
-BETA_STATUS_UPDATED = "18 November 2026"
+BETA_STATUS_UPDATED = "10 December 2026"
 PLATO_URL = "https://plato.pelagios.org/"
 PLATO_TOOLS_URL = "https://plato.pelagios.org/tools/"
 PLATO_MAP_YOUR_DATA_GUIDE_URL = "https://plato.pelagios.org/guide/tools.html#map-your-data"
@@ -1125,11 +1125,6 @@ BETA_STATUS_SECTIONS = [
         "heading": "In development",
         "note": "Being built; parts may already be visible.",
         "items": [
-            {"name": "Citations and contributor credit (CRediT)", "stage": "dev", "version": "4.0",
-             "body": "The first part is live: on a dataset's metadata page, the people who worked on it can "
-                     "be credited by the role they played, using the CRediT roles, and those credits are "
-                     "used in the dataset's citation and in the record registered with its DOI. The rest "
-                     "of the citation work is planned for v4.0."},
             {"name": "Submission tracker (GRACE)", "stage": "dev",
              "body": "A way to follow a dataset from first contact, through review, to publication, together "
                      "with the editorial work around it: the people, projects, organisations and printed "
@@ -1151,6 +1146,18 @@ BETA_STATUS_SECTIONS = [
         "heading": "Recently shipped",
         "note": "Live now for everyone, or a change to how an existing workflow behaves.",
         "items": [
+            {"name": "Citations, licences and contributor credit", "stage": "shipped",
+             "body": "Each dataset page shows its terms and a citation, and names the people who worked on "
+                     "the dataset by the role they played, using the CRediT roles, where those have been "
+                     "recorded; the same credits go into the record registered with its DOI. In the Atlas, "
+                     "and on its Record and Locus pages, you can see whose data you are looking at, on what "
+                     "terms, and how to cite it; where no licence has been recorded for a dataset, we say "
+                     "so. A new section of the licence page says how to cite WHG itself. Still to come: structured "
+                     "credit for the source gazetteers, and their year of publication in their citations.",
+             "links": [
+                 {"url": "/license/", "label": "How to cite WHG"},
+                 {"url": "/licenses/", "label": "Data licences"},
+             ]},
             {"name": "Clearer terms for contributed and reused data", "stage": "shipped",
              "body": "Each dataset carries its own licence, chosen by its contributor or set by its source, "
                      "and the list of published datasets now says so instead of describing everything as "
@@ -1171,8 +1178,8 @@ BETA_STATUS_SECTIONS = [
                      "everyone with v4.0. WHG's software also has a DOI, so the platform itself can be "
                      "cited."},
             {"name": "New gazetteers", "stage": "shipped",
-             "body": "On 18 November 2026 WHG's sources service listed 28 source gazetteers holding "
-                     "50,958,982 place records between them. Among the most recent additions are the "
+             "body": "On 10 December 2026 WHG's sources service listed 28 source gazetteers holding "
+                     "50,958,982 place records between them. Among the additions this autumn are the "
                      "historic administrative geographies of England and Wales: registration districts "
                      "and counties, local government districts and administrative counties from the Great "
                      "Britain Historical GIS, and 23,177 ancient parishes, townships and places from "
