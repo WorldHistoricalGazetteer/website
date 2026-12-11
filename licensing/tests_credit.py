@@ -352,7 +352,7 @@ class LinkAddressTests(SimpleTestCase):
             "wd:None", "", "abc:1", "javascript:alert(1)", "wd:Q1/../x")])
         self.assertEqual([x["href"] for x in got], [
             "https://www.wikidata.org/wiki/Q5684", "https://www.geonames.org/98228",
-            "https://vocab.getty.edu/page/tgn/7002626", "https://pleiades.stoa.org/places/893951",
+            "https://www.getty.edu/research/vocabularies/tgn/7002626", "https://pleiades.stoa.org/places/893951",
             "https://d-nb.info/gnd/4004101-3", "https://id.loc.gov/authorities/subjects/sh86001922",
             "https://viaf.org/viaf/146198874", "https://example.org/x", "", "", ""])
 

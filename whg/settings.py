@@ -864,9 +864,10 @@ REMOTE_DATASET_CONFIGS = [
         'dataset_name': 'TGN',
         'namespace': 'tgn',
         'api_item': 'https://vocab.getty.edu/tgn/<id>.jsonld',
-        'citation': 'The Getty Thesaurus of Geographic Names® (TGN) is provided by the J. Paul Getty Trust under the Open Data Commons Attribution License (ODC-By) 1.0. https://www.getty.edu/research/tools/vocabularies/tgn/',
+        'citation': 'Contains information from the Getty Thesaurus of Geographic Names® (TGN), J. Paul Getty Trust, which is made available under CC0. https://www.getty.edu/research/vocabularies/tgn',
         'files': [
             {
+                # RETIRED by Getty in December 2026 (place#398): this address now returns 404.
                 'url': 'http://tgndownloads.getty.edu/VocabData/full.zip',
                 'file_name': 'TGNOut_Full.nt',
                 'file_type': 'nt',

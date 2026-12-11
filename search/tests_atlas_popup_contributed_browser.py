@@ -201,7 +201,7 @@ class ContributedPopupBrowserTests(LiveServerTestCase):
         self.assertEqual(d["id"], pid, label)
         self.assertEqual(d["cc"], ["IR"], label)
         self.assertEqual(d["type"], "city", label)
-        self.assertEqual(d["typeHref"], "https://vocab.getty.edu/page/aat/300008389", label)
+        self.assertEqual(d["typeHref"], "https://www.getty.edu/research/vocabularies/aat/300008389", label)
         self.assertIn("Also known as", d["variants"] or "", label)
         self.assertIn("Esfahan", d["variants"] or "", label)
         self.assertIn("Active", d["meta"] or "", label)

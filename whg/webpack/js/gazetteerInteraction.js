@@ -65,7 +65,7 @@ function safeUrl(s) {
 const NAMESPACE_WEB_TEMPLATES = {
     pl:  'https://pleiades.stoa.org/places/<id>',
     gn:  'https://www.geonames.org/<id>',
-    tgn: 'https://vocab.getty.edu/tgn/<id>',
+    tgn: 'https://www.getty.edu/research/vocabularies/tgn/<id>',
     wd:  'https://www.wikidata.org/wiki/<id>',
     loc: 'https://www.loc.gov/item/<id>/',
     tm:  'https://www.trismegistos.org/place/<id>',
@@ -108,21 +108,21 @@ function typeAatKey(t) {
     return (typeof id === 'string' && /^aat:\d+$/.test(id)) ? id : '';
 }
 
-// Point-of-use attribution for AAT place types (Getty ODC-By 1.0). The full
-// statement lives on the Credits page; here we carry the source name in the
-// tooltip and link each concept to its canonical Getty URI (both required-
-// friendly under ODC-By where the full statement can't fit inline).
-const AAT_CREDIT = 'Place type: Getty AAT — ODC-By 1.0';
+// Point-of-use credit for AAT place types. Getty moved the vocabularies from
+// ODC-By to CC0 in December 2026 (place#398): attribution is no longer required
+// but is encouraged, so the tooltip still names the source and each concept
+// links to its Getty page. The full statement lives on the Credits page.
+const AAT_CREDIT = 'Place type: Getty AAT — CC0';
 
 /** Canonical Getty concept page for an AAT id (bare ``12345`` or ``aat:12345``).
  *  '' when no numeric id can be extracted. */
 export function aatUrl(idOrKey) {
     const m = String(idOrKey == null ? '' : idOrKey).match(/(\d+)/);
-    return m ? `https://vocab.getty.edu/page/aat/${m[1]}` : '';
+    return m ? `https://www.getty.edu/research/vocabularies/aat/${m[1]}` : '';
 }
 
 /** Tooltip text for an AAT concept: the namespaced id, its label, its scope-note
- *  description (when present), and the Getty AAT / ODC-By attribution line.
+ *  description (when present), and the Getty AAT / CC0 credit line.
  *  Accepts a bare numeric id (``12345``) or an ``aat:12345`` key. Exported so the
  *  Explore place list carries the exact same tooltip as the popup (place#122). */
 export function aatTooltip(idOrKey) {
@@ -136,7 +136,7 @@ export function aatTooltip(idOrKey) {
 }
 
 /** Rich HTML tooltip for an AAT concept — label, id, scope note and the Getty /
- *  ODC-By credit — for Bootstrap tooltips (html:true) in the Gazetteer list.
+ *  CC0 credit — for Bootstrap tooltips (html:true) in the Gazetteer list.
  *  Every interpolated value is escaped, so the result is safe as innerHTML. */
 export function aatTooltipHtml(idOrKey) {
     if (idOrKey == null || idOrKey === '') return '';
@@ -146,7 +146,7 @@ export function aatTooltipHtml(idOrKey) {
     if (v && v.label) html += `<div class="tt-aat-label">${esc(v.label)}</div>`;
     html += `<div class="tt-aat-id">${esc(key)}</div>`;
     if (v && v.desc) html += `<div class="tt-aat-desc">${esc(v.desc)}</div>`;
-    html += '<div class="tt-aat-credit">Getty AAT · ODC-By 1.0 — click to open</div>';
+    html += '<div class="tt-aat-credit">Getty AAT · CC0 — click to open</div>';
     html += '</div>';
     return html;
 }
@@ -334,7 +334,7 @@ function renderChips(data) {
         seenTypeLabels.add(label);
         const cls = isPrimary ? 'popup-chip popup-chip-type' : 'popup-chip popup-chip-type popup-chip-secondary';
         // AAT-mapped types link to their canonical Getty concept page and carry
-        // the AAT / ODC-By attribution in the tooltip (place#122; Getty ODC-By);
+        // the AAT / CC0 credit in the tooltip (place#122; Getty CC0 since place#398);
         // custom types keep the source id as a plain chip.
         const aatKey = typeAatKey(t);
         if (aatKey) {

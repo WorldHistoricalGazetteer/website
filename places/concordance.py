@@ -117,7 +117,7 @@ PROVENANCE_LABELS = {
 _URL_PATTERNS = (
     (re.compile(r"^https?://(?:www\.|m\.)?wikidata\.org/(?:wiki|entity)/(Q\d+)", re.I), "wd"),
     (re.compile(r"^https?://(?:www\.|sws\.)?geonames\.org/(\d+)", re.I), "gn"),
-    (re.compile(r"^https?://vocab\.getty\.edu/(?:page/)?tgn/(\d+)", re.I), "tgn"),
+    (re.compile(r"^https?://(?:vocab\.getty\.edu/(?:page/)?|data\.getty\.edu/vocab/|(?:www\.)?getty\.edu/research/vocabularies/)tgn/(\d+)", re.I), "tgn"),
     (re.compile(r"^https?://pleiades\.stoa\.org/places/(\d+)", re.I), "pl"),
     (re.compile(r"^https?://(?:www\.|dev\.)?whgazetteer\.org/places/(\d+)", re.I), WHG_NS),
 )
@@ -194,7 +194,8 @@ def identifier_variants(curie: str) -> list[str]:
                 f"http://sws.geonames.org/{local}/"}
     elif ns == "tgn":
         out |= {f"http://vocab.getty.edu/tgn/{local}", f"http://vocab.getty.edu/page/tgn/{local}",
-                f"https://vocab.getty.edu/tgn/{local}", f"https://vocab.getty.edu/page/tgn/{local}"}
+                f"https://vocab.getty.edu/tgn/{local}", f"https://vocab.getty.edu/page/tgn/{local}",
+                f"https://data.getty.edu/vocab/tgn/{local}", f"https://www.getty.edu/research/vocabularies/tgn/{local}"}
     elif ns == "pl":
         out |= {f"https://pleiades.stoa.org/places/{local}", f"http://pleiades.stoa.org/places/{local}"}
     return sorted(out)

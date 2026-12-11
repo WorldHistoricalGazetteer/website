@@ -546,7 +546,7 @@ const PlaceList = {
         }
         meta += types.map(t => {
             // AAT types link to their canonical Getty concept page and carry the
-            // Getty AAT / ODC-By credit in a rich (HTML) tooltip; the row-click
+            // Getty AAT / CC0 credit in a rich (HTML) tooltip; the row-click
             // handler ignores clicks on links so this opens Getty, not the place.
             if (t.aat) {
                 return `<a class="pl-chip pl-type pl-aat" href="${esc(aatUrl(t.aat))}"`

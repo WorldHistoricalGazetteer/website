@@ -491,7 +491,7 @@ def stream_live(obj_type, obj, request, filetype='lpf', cache_filepath=None, vie
                             types_list.append(type_label)
                         if type_obj.get('identifier'):
                             aat_id = type_obj['identifier']
-                            if 'vocab.getty.edu/aat' in str(aat_id):
+                            if 'getty.edu' in str(aat_id) and '/aat/' in str(aat_id):
                                 aat_types_list.append(str(aat_id))
                 types = ';'.join(types_list)
                 aat_types = ';'.join(aat_types_list)

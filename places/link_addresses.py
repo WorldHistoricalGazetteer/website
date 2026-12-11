@@ -8,7 +8,7 @@ _HTTP = re.compile(r"^https?://[^\s<>\"']+$", re.I)
 _TEMPLATES = {
     "wd": (r"Q\d+", "https://www.wikidata.org/wiki/{}"),
     "gn": (r"\d+", "https://www.geonames.org/{}"),
-    "tgn": (r"\d+", "https://vocab.getty.edu/page/tgn/{}"),
+    "tgn": (r"\d+", "https://www.getty.edu/research/vocabularies/tgn/{}"),
     "pl": (r"\d+", "https://pleiades.stoa.org/places/{}"),
     "viaf": (r"\d+", "https://viaf.org/viaf/{}"),
     "gnd": (r"[\dX-]+", "https://d-nb.info/gnd/{}"),

@@ -59,6 +59,7 @@ loudly without Playwright, WHG_BROWSER_TESTS=1, or (the comparisons) a
 baseline build.
 """
 import os
+import json
 import time
 import unittest
 from unittest.mock import patch
@@ -259,18 +260,31 @@ class AtlasPopupPositionTests(LiveServerTestCase):
         # not a control a real visitor would see there.
         page.add_style_tag(content="#atlas_notice_container, .toast-container { display: none !important; }")
 
-    def _settled(self, page, timeout=25):
-        """The measurement once the popup is in, the map has stopped and the popup
-        box has held still for two polls; None if that never happens."""
+    def _settled(self, page, timeout=40):
+        """The measurement once the layout has finished changing (place#397).
+
+        "Finished" is the popup, the controls it must clear and the map view all
+        holding still across several polls, and the map not moving. A popup that is
+        still badly placed when that happens is waited on until the timeout, then
+        reported as it last stood: a defect that lasts is still a failure, but a
+        layout caught between two states (controls growing as fonts arrive, a
+        starved server answering late) is not mistaken for one. None if nothing
+        ever settled."""
         deadline = time.monotonic() + timeout
-        last = None
+        history, settled = [], None
         while time.monotonic() < deadline:
             m = page.evaluate(MEASURE)
-            if m and not m["moving"] and last and m["popup"] == last["popup"] and m["center"] == last["center"]:
-                return m
-            last = m
+            if m and not m["moving"]:
+                key = json.dumps([m["popup"], m["center"], m["view"], [[o["sel"], o["box"]] for o in m["obstacles"]]], sort_keys=True)
+                history = (history + [key])[-4:]
+                if len(history) == 4 and len(set(history)) == 1:
+                    settled = m
+                    if not _problems(m):
+                        return m
+            else:
+                history = []
             page.wait_for_timeout(350)
-        return None
+        return settled
 
     def _rows(self, page, console):
         n = _poll(page, "document.querySelectorAll('.placelist-row').length >= 2"

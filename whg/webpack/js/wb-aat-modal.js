@@ -32,7 +32,7 @@ function build() {
         <div class="modal-body">
           <p class="small text-muted mb-2">Choose one or more Getty AAT place types — search or browse the hierarchy. Selected types are stored as <code>aat:&lt;id&gt;</code> with their label.</p>
           <div class="wb-aat-tree" style="max-height:52vh;overflow:auto;border:1px solid var(--bs-border-color,#dee2e6);border-radius:.4rem;padding:.4rem .5rem;"></div>
-          <div class="form-text small mt-2">Place types from the Getty <a href="https://www.getty.edu/research/tools/vocabularies/aat/" target="_blank" rel="noopener">Art &amp; Architecture Thesaurus (AAT)&reg;</a>, &copy; J.&nbsp;Paul Getty Trust, under the ODC Attribution License.</div>
+          <div class="form-text small mt-2">Place types from the Getty <a href="https://www.getty.edu/research/vocabularies/aat" target="_blank" rel="noopener">Art &amp; Architecture Thesaurus (AAT)&reg;</a>, J.&nbsp;Paul Getty Trust, under CC0.</div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
