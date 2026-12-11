@@ -1000,6 +1000,12 @@ Promise.all([
         upgradeRegionGeometry(regionId, detail.place_id);
     });
 
+    // The highlight of a selected area, where no boundary lies under it (place#390).
+    document.addEventListener('area-highlight-click', (e) => {
+        const id = e.detail && e.detail.id;
+        if (searchMode === 'areas' && selectedRegions.some(r => r.id === id)) removeRegionSelection(id);
+    });
+
     // ── Search mode toggle ──
     document.querySelectorAll('.search-mode-toggle .btn').forEach(btn => {
         btn.addEventListener('click', () => {

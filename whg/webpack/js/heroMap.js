@@ -371,6 +371,15 @@ class HeroMap {
             id: OVERLAY_LINE, type: 'line', source: OVERLAY_SOURCE,
             paint: { 'line-color': '#2563eb', 'line-width': 2, 'line-opacity': 0.7 },
         });
+        // Selecting an area zooms to it, often past the zooms at which its
+        // boundary is in the tiles, leaving only this highlight to click.
+        // Where a boundary is under the pointer, its own click handler decides.
+        this.map.on('click', OVERLAY_FILL, (e) => {
+            const id = e.features?.[0]?.properties?.id;
+            const fills = Object.values(this._fillBySource || {}).filter(l => this.map.getLayer(l));
+            if (!id || (fills.length && this.map.queryRenderedFeatures(e.point, { layers: fills }).length)) return;
+            document.dispatchEvent(new CustomEvent('area-highlight-click', { detail: { id } }));
+        });
     }
 
     // ── Suggestion markers ──
