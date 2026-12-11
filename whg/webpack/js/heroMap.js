@@ -669,10 +669,19 @@ class HeroMap {
 
     _onBoundaryClick(e, sourceId) {
         if (!e.features || e.features.length === 0) return;
-        this._emitBoundarySelection(e.features[0], sourceId);
+        // A click toggles an area, so it must be handled once however many
+        // listeners hear it (they are re-bound when the layers are rebuilt).
+        const feature = e.features[0];
+        const key = `${sourceId}:${feature.id ?? feature.properties?.place_id}`;
+        const seen = e.originalEvent && (e.originalEvent.whgBoundaries ||= new Set());
+        if (seen) {
+            if (seen.has(key)) return;
+            seen.add(key);
+        }
+        this._emitBoundarySelection(feature, sourceId, { toggle: true });
     }
 
-    _emitBoundarySelection(feature, sourceId) {
+    _emitBoundarySelection(feature, sourceId, { toggle = false } = {}) {
         const props = feature.properties || {};
 
         this.clearBoundarySelection();
@@ -702,6 +711,7 @@ class HeroMap {
                 boundary: props.boundary,
                 namespace: props.namespace || sourceId.split('_')[0],
                 geometry,
+                toggle,
             },
         }));
     }

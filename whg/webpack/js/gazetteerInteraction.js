@@ -881,6 +881,21 @@ function renderPopup(data, requestedId) {
 </div>`;
 }
 
+function renderWithheld(body) {
+    const src = body.source || {};
+    const name = src.name || 'this source';
+    const url = /^https?:\/\//i.test(src.source_url || '') ? src.source_url : '';
+    return `
+<div class="whg-gazetteer-popup">
+    <div class="popup-body">
+        <p><strong><i class="fas fa-lock me-1"></i>Details withheld (licence)</strong></p>
+        <p>The licence of ${esc(name)} does not permit WHG to show this record.
+           WHG can still find it in searches.</p>
+        ${url ? `<p class="mb-0"><a href="${esc(url)}" target="_blank" rel="noopener">Go to ${esc(name)}</a></p>` : ''}
+    </div>
+</div>`;
+}
+
 /* ─── Place-detail modal (shared singleton) ──────────────────────────── */
 //
 // Internal-WHG place references can't open a useful new tab — for CRC
@@ -1326,6 +1341,10 @@ export default class GazetteerInteraction {
             .setLngLat(lngLat)
             .setHTML(LOADING_HTML)
             .addTo(this.map);
+        // After addTo, which closes an open popup first (and so clears the link).
+        try {
+            document.dispatchEvent(new CustomEvent('whg:place-shown', { detail: { placeId } }));
+        } catch (err) { /* CustomEvent unsupported */ }
 
         const url = `${API_PREFIX}${encodeURIComponent(placeId)}${API_SUFFIX}`;
         // ``EntityFeatureView`` extends ``AuthenticatedAPIView``. Anonymous
@@ -1342,6 +1361,10 @@ export default class GazetteerInteraction {
         }
         fetch(url, { signal, credentials: 'same-origin', headers })
             .then((r) => {
+                // 451: the source's licence forbids WHG to show the record.
+                if (r.status === 451) {
+                    return r.json().catch(() => ({})).then((body) => ({ withheld: body }));
+                }
                 if (!r.ok) throw new Error(`HTTP ${r.status}`);
                 return r.json();
             })
@@ -1352,7 +1375,8 @@ export default class GazetteerInteraction {
                 if (typeof console !== 'undefined') {
                     console.log('[WHG popup]', placeId, data);
                 }
-                this._popup.setHTML(renderPopup(data, placeId));
+                this._popup.setHTML(data && data.withheld
+                    ? renderWithheld(data.withheld) : renderPopup(data, placeId));
                 initPopupTooltips();
                 this._fitReady = true;
                 this._scheduleFit();

@@ -80,7 +80,7 @@ READ_POPUP = f"""(() => {{
 }})()"""
 
 
-def _old_popup_payload(place, place_id):
+def _old_popup_payload(place, place_id, viewer=None):
     """The PRE-CHANGE popup answer: the LPF Feature (control only)."""
     from api.serializers_api import PlaceFeatureSerializer
     from api.views_entity import _legacy_place_to_lpf

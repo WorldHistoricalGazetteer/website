@@ -809,6 +809,7 @@ function waitMapLoad() {
                     // highlight the cluster card that contains this hit.
                     const pid = clusterFC.features[idx].properties.pid;
                     highlightHits([idx]);
+                    openResultPopup(pid);   // place#392
                     const $card = $(`#atlas_search_results .cluster-card[data-pids~="${pid}"]`);
                     $('#atlas_search_results .cluster-card').removeClass('cluster-highlight');
                     $card.addClass('cluster-highlight');
@@ -981,6 +982,12 @@ Promise.all([
         const detail = e.detail;
         if (!detail || !detail.geometry) return;
         const regionId = `boundary:${detail.namespace || 'osm'}:${detail.id || detail.name}`;
+        // A second click on a selected area removes it (place#390). Picking one
+        // already selected from the name search leaves it selected.
+        if (detail.toggle && selectedRegions.some(r => r.id === regionId)) {
+            removeRegionSelection(regionId);
+            return;
+        }
         // The tile-fragment union is shown at once; the authoritative polygon
         // replaces it when /atlas/geometry/ answers (or never, if it cannot).
         addRegionSelection({
@@ -1107,7 +1114,18 @@ Promise.all([
     document.addEventListener('whg:map-place-click', (e) => {
         if (e.detail && e.detail.placeId) updatePlaceUrl(e.detail.placeId);
     });
-    document.addEventListener('whg:map-popup-close', () => updatePlaceUrl(null));
+    let popupPid = null;
+    document.addEventListener('whg:place-shown', (e) => {
+        popupPid = (e.detail && e.detail.placeId) || null;
+        updatePlaceUrl(popupPid);
+    });
+    document.addEventListener('whg:map-popup-close', () => {
+        popupPid = null;
+        updatePlaceUrl(null);
+    });
+    // Closing the details panel hands the link back to any popup behind it.
+    document.getElementById('atlas_portal_modal')
+        ?.addEventListener('hidden.bs.modal', () => updatePlaceUrl(popupPid));
 
     // Gateway-down notice: wire the dismiss button and run a proactive liveness
     // probe so the "limited functionality" banner appears on load, not only
@@ -1585,7 +1603,8 @@ Promise.all([
                                     cb.checked = true;
                                     cb.dispatchEvent(new Event('change', { bubbles: true }));
                                 }
-                                atlasNotice(`${label} can't be browsed in Explore mode. It is selected as a search filter instead.`, { level: 'info' });
+                                if (wantPlace) PlaceList.focusPlace(wantPlace, pendingZoom);
+                                else atlasNotice(`${label} can't be browsed in Explore mode. It is selected as a search filter instead.`, { level: 'info' });
                             } else if (radio && radio.type === 'radio') {
                                 radio.checked = true;
                                 radio.dispatchEvent(new Event('change', { bubbles: true }));
@@ -1596,7 +1615,8 @@ Promise.all([
                             } else if (++tries < 20) {
                                 setTimeout(pick, 100);
                             } else {
-                                atlasNotice(`The gazetteer "${wantGazetteer}" was not found in this registry.`, { level: 'info' });
+                                if (wantPlace) PlaceList.focusPlace(wantPlace, pendingZoom);
+                                else atlasNotice(`The gazetteer "${wantGazetteer}" was not found in this registry.`, { level: 'info' });
                             }
                         };
                         pick();
@@ -1782,6 +1802,7 @@ function runPlacesSearchFor(text) {
 
 function switchSearchMode(mode) {
     searchMode = mode;
+    renderSelectionChips();   // the area hint belongs to Areas mode only
     // Mode tint on the floating search bar (Areas = indigo, Places = burgundy).
     const fs = document.getElementById('floating_search');
     if (fs) { fs.classList.remove('mode-areas', 'mode-toponyms'); fs.classList.add('mode-' + mode); }
@@ -2644,6 +2665,9 @@ function addRegionSelection(item) {
 
 function removeRegionSelection(id) {
     selectedRegions = selectedRegions.filter(r => r.id !== id);
+    // The clicked boundary stays highlighted in the tiles unless told otherwise;
+    // areas still selected are drawn by the overlay.
+    heroMap.clearBoundarySelection();
     if (selectedRegions.length === 0) {
         heroMap.clearOverlay();
     } else {
@@ -2695,7 +2719,9 @@ function renderSelectionChips() {
                 <i class="fas fa-times"></i>
             </button>
         </span>
-    `).join(' ');
+    `).join(' ') + (searchMode === 'areas'
+        ? '<span class="filter-chip-hint">Click an area again to remove it. Switch to Places to search inside.</span>'
+        : '');
 
     container.querySelectorAll('.filter-chip-dismiss').forEach(btn => {
         btn.addEventListener('click', () => removeRegionSelection(btn.dataset.dismissId));
@@ -2919,6 +2945,7 @@ function findClusterFor(pid) {
 
 function openAtlasPortal(pid) {
     if (!pid) return;
+    updatePlaceUrl(pid);
     if (clusterPidToIndex && clusterPidToIndex.has(pid)) {
         highlightHits([clusterPidToIndex.get(pid)], { fit: true });
     }
