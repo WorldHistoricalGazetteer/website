@@ -1276,7 +1276,10 @@ class HeroMap {
     /** Tear down the currently-shown dynamic gazetteer, if any. */
     hideGazetteer() {
         if (!this.map) return;
-        if (this._gazetteerInteraction) this._gazetteerInteraction.detach();
+        // Only when there is a tileset to take down: detaching also closes the
+        // place popup, and showBoundaries calls this on every change of tier,
+        // so a zoom would otherwise close whatever the user had open.
+        if (this._gazetteerInteraction && this._currentGazetteer) this._gazetteerInteraction.detach();
         this._removeContextLayers();
         if (this._currentGazetteer) {
             try { this.map.eraseSource(this._currentGazetteer); } catch (e) {}

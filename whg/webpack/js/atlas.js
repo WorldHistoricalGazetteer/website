@@ -2286,7 +2286,9 @@ function emitGazetteerSelection(mode) {
         updatePlaceUrl(null);
         setAtlasMapMode('places');   // no longer exploring — Places basemap
     } else {
+        const previous = exploreSelection;
         exploreSelection = composed[0] || null;
+        if (previous && previous !== exploreSelection) heroMap.closePlacePopup();
         // Mirror the Explore selection onto the map: load the gazetteer's
         // tileset and remove any others. Specialist gazetteers (e.g. ``whg:892``)
         // resolve to their tileserver name (``whg-892``) inside setActiveSource.
