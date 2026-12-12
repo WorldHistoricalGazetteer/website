@@ -6,7 +6,7 @@ import re
 from django.conf import settings
 from nameparser import HumanName
 
-ORCID_PATTERN = re.compile(r'\b\d{4}-\d{4}-\d{4}-\d{4}\b')
+ORCID_PATTERN = re.compile(r'\b\d{4}-\d{4}-\d{4}-\d{3}[\dX]\b')
 
 
 def _human_to_csl(person, orcid=None):

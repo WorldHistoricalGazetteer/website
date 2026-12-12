@@ -1,21 +1,44 @@
 """Shared CRediT-contribution add/delete logic for the public widget, reused by
 the dataset and collection metadata/build pages. Callers MUST check edit
 permission on the target object before delegating here."""
+import logging
+
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import caches
+from django.db import transaction
 from django.http import JsonResponse
 
 from persons.models import Contribution, CreditRole, ContributionDegree
 from persons.utils import resolve_person
 from utils.csl_citation_formatter import parse_names
 
+logger = logging.getLogger(__name__)
+
 
 def invalidate_citation_cache(obj):
+    """Drop the cached CSL for ``obj`` and, for a dataset, for every collection
+    that contains it (a dataset collection cites its datasets' authors too).
+
+    Deleted now, for readers in this transaction (the DOI call among them), and
+    again on commit, in case another request re-cached the old row meanwhile."""
     try:
-        caches['property_cache'].delete(
-            f"{obj._meta.model_name}:{obj.pk}:citation_csl")
+        keys = [f"{obj._meta.model_name}:{obj.pk}:citation_csl"]
+        if obj._meta.model_name == 'dataset':
+            from collection.models import CollDataset
+            keys += [f"collection:{pk}:citation_csl" for pk in
+                     CollDataset.objects.filter(dataset_id=obj.pk)
+                     .values_list('collection_id', flat=True)]
+        _delete_keys(keys)
+        transaction.on_commit(lambda: _delete_keys(keys))
     except Exception:
-        pass
+        logger.warning("Could not clear cached citation for %r", obj, exc_info=True)
+
+
+def _delete_keys(keys):
+    try:
+        caches['property_cache'].delete_many(keys)
+    except Exception:
+        logger.warning("Could not clear cached citations %s", keys, exc_info=True)
 
 
 def add_contribution(request, obj):

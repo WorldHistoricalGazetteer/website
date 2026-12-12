@@ -10,6 +10,7 @@ from django.db.models.signals import pre_delete, pre_save, post_save
 from django.dispatch import receiver
 
 from api.models import ContributorAttestation
+from persons.contributions import invalidate_citation_cache
 from utils.doi import doi
 from .models import Dataset, DatasetFile
 from .utils import compute_dataset_bbox
@@ -158,6 +159,8 @@ def link_saved_takes_back_adopted_location(sender, instance, **kwargs):
 
 @receiver(post_save, sender=Dataset)
 def handle_dataset_post_save(sender, instance, created, **kwargs):
+    # Before the DOI call, which reads the citation for its creators (place#399).
+    invalidate_citation_cache(instance)
     handle_dataset_bbox(sender, instance, **kwargs)
     doi(instance._meta.model_name, instance.id)
 
