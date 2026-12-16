@@ -6,13 +6,10 @@ On prod such a query returned nothing, for two independent reasons, each enough 
 1. **The view.** A batch with no `type` and no `query` text was taken to be an OpenRefine
    type-guessing probe and answered with placeholder "Guessing Result" candidates; the circle was
    never looked at. Only a `query` string counted as "real", not a spatial constraint.
-2. **The gateway request.** `crc_reconcile_search` sends a circle to the gateway as bare
-   `lat`/`lng`/`radius` (resolved there as an H3 disc, place#184) and deliberately drops the polygon.
-   The gateway's `/api/reconcile` early-returns empty for any query with no `query`, no `contained_in`
-   and no `bounds` (indexing repo `gateway/reconcile.py`, the `if not has_query and not
-   req.contained_in and not req.bounds` guard) — it never consults the circle. And the legacy index is
-   suppressed for any spatially-scoped query, so nothing else answered either. Supplying `type`
-   bypassed (1) and still hit (2).
+2. **The gateway request.** The gateway's `/api/reconcile` used to answer empty for any query with no
+   `query`, `contained_in` or `bounds`, never consulting a bare circle, so the circle was also sent as
+   a `bounds` polygon. It now accepts `lat`/`lng`/`radius` on their own and answers nearest first
+   (indexing repo `gateway/reconcile.py`, place#400), so only the circle is sent.
 
 The tests drive the REAL view and the REAL gateway client; only `requests.post` is replaced, by a fake
 gateway that applies that same early-return rule. Nothing reaches the CRC gateway or Elasticsearch.
@@ -74,7 +71,8 @@ class FakeGateway:
         body = json or {}
         self.bodies.append(body)
         has_query = bool((body.get("query") or "").strip())
-        if not has_query and not body.get("contained_in") and not body.get("bounds"):
+        circle = all(body.get(k) is not None for k in ("lat", "lng")) and body.get("radius")
+        if not has_query and not circle and not body.get("contained_in") and not body.get("bounds"):
             return _Resp({"hits": [], "namespaces_searched": []})
         scope = None
         if body.get("lat") is not None or body.get("bounds") or body.get("contained_in"):
@@ -155,10 +153,10 @@ class CircleGatewayBody(SimpleTestCase):
         self.assertEqual(len(gateway.bodies), 1)
         return gateway.bodies[0]
 
-    def test_circle_only_body_carries_the_circle_and_a_bounds_polygon(self):
+    def test_circle_only_body_carries_the_circle_and_no_polygon(self):
         body = self._body(dict(LONDON))
         self.assertEqual((body["lat"], body["lng"], body["radius"]), (51.5074, -0.1278, 10.0))
-        self.assertEqual(body["bounds"]["type"], "Polygon")
+        self.assertNotIn("bounds", body)
         self.assertIsNone(body["query"])
 
     def test_circle_only_defaults_to_within(self):
@@ -178,3 +176,21 @@ class CircleGatewayBody(SimpleTestCase):
         self.assertEqual(self._body({**LONDON, "limit": 7})["size"], 7)
         self.assertEqual(self._body({**LONDON, "limit": 5000})["size"], GATEWAY_MAX_SIZE)
         self.assertEqual(self._body({**LONDON, "limit": 0})["size"], 1)
+
+
+class CircleOrderSurvivesTheView(SimpleTestCase):
+    """The gateway answers a bare circle nearest first; every hit scores 0, so the view must keep that
+    order rather than re-sort it (place#400)."""
+
+    def test_reconcile_keeps_the_gateway_order(self):
+        hits = [{**FakeGateway.HIT, "place_id": pid, "title": name, "names": [{"label": name}]}
+                for pid, name in (("gn:3", "Nearest"), ("gn:1", "Middle"), ("gn:2", "Farthest"))]
+
+        class Ordered(FakeGateway):
+            def __call__(self, url, json=None, **kwargs):
+                self.bodies.append(json)
+                return _Resp({"hits": hits, "scope": None, "namespaces_searched": []})
+
+        with patch(f"{__name__}.FakeGateway", Ordered):
+            _, data, _, _ = _post({"q0": dict(LONDON)})
+        self.assertEqual([c["name"] for c in data["q0"]["result"]], ["Nearest", "Middle", "Farthest"])
