@@ -43,52 +43,42 @@ bundle change needs **no `--collectstatic`** on deploy.
 
 `staging` is the development branch and `main` is production. Work lands on
 `staging` first, is verified on `dev.whgazetteer.org`, and is then promoted to
-`main` **one commit at a time**.
+`main` by **fast-forward**. (The two histories were joined on 2026-11-17; the
+earlier cherry-pick procedure no longer applies.)
 
-⚠️ **NEVER merge `staging` into `main`.** `staging` carries dev-only apps (GRACE)
-that must not reach production, and the merge would also collide with the ~139
-generated bundle files under `static/webpack/`. The branches have diverged, so
-`git merge --ff-only` between them fails outright in either direction.
-
-⚠️ **Promote by EXPLICIT SHA, never by looping a commit range.** Iterating
-`git log origin/main..origin/staging` to promote "the new ones" is how three GRACE
-commits once reached `main`: most of the range fails noisily, but some hunks apply,
-and the failures scroll past looking like success.
-
-A plain `git cherry-pick` conflicts on the committed bundles, so apply the
-**source-only** diff and rebuild once on `main`:
+⚠️ **A fast-forward promotes everything on `staging`.** Keep unfinished work on
+feature branches, and read what is pending before you push:
 
 ```bash
-git checkout main
-git pull --ff-only origin main
-
-# 1. Source only — exclude the generated bundles.
-git diff <sha>^ <sha> -- . ':(exclude)static/webpack' | git apply --index
-git commit -C <sha>          # reuse the original commit message
-
-# 2. One rebuild on main, as its own commit.
-npm run build:prod
-git add -A static/webpack
-git commit -m "build(webpack): rebuild bundles on main"
-
-git push origin main
+git fetch origin
+git log --oneline origin/main..origin/staging    # every commit that will ship
+git diff origin/main origin/staging --stat
+git merge-base --is-ancestor origin/main origin/staging && echo "fast-forward OK"
 ```
 
-Before pushing, confirm the promoted sources match what was verified on dev —
-this should print nothing:
+If there is something there that should not ship, do not push.
+
+If the change touches webpack sources, the rebuilt bundles must already be
+committed on `staging`. `npm run build:prod` needs `.env/.env` to be present:
+never commit a bundle built without it, and check that
+`grep -c MISSING_ENV_VAR static/webpack/*.bundle.js` shows no new hits.
+
+Then promote and deploy:
 
 ```bash
-git diff origin/staging main -- <the files the commit touched>
+git push origin origin/staging:main    # never force
+ssh whg '~/sites/whgazetteer-org/server-admin/deploy.sh prod restart'
 ```
 
-Then deploy (see **Deploy Script** below). For a change that is only Python,
-templates, JS or bundles, `deploy prod restart` is sufficient — **no `--migrate`,
-no `--celery`, no `--collectstatic`**. Add `--migrate` only for a schema change and
-`--celery` only when Celery *task* code changed, since a plain restart leaves the
-worker on stale modules.
+For a change that is only Python, templates, JS or bundles, `restart` is
+sufficient. Add `--migrate` only for a schema change and `--celery` only when
+Celery *task* code changed, since a plain restart leaves the worker on stale
+modules.
 
 `main` is a protected branch: it cannot be force-pushed without temporarily
-editing the branch-protection rule.
+editing the branch-protection rule. If the push is rejected as not a
+fast-forward, `main` has a commit that `staging` lacks: stop and bring it into
+`staging` first.
 
 ### Feature Branch Testing
 

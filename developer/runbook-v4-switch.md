@@ -105,7 +105,7 @@ callers; when redirects become 301.
 | Sitemap | `ToponymSitemap` points at v3 `/search/<toponym>`; static list includes `workbench` | Decide: `/atlas/<toponym>`? Add Record pages? | `sitemap/views.py:13-49` |
 | Map your Data built-in | Beta-only; Plausible `MyD: *` events come only from it | Retire, keep beta, or open (decision) | `main/views.py:1229-1260`; `whg/webpack/js/reconciliation.js` |
 | Authority downloads in Atlas | Disabled until PLATO export (place#312) | Not a switch item unless decided | mem:project_authority_downloads_wait_for_plato; `search/views.py:198` |
-| `developer/deployment-protocol.md` | Says "NEVER merge staging into main", promote by cherry-pick | **Superseded 2026-11-17**: promotion is `git push origin staging:main` (fast-forward) | mem:project_v4_state_2026_11_16 ("staging/main joined"); mem:reference_whg_promotion_is_cherry_pick |
+| `developer/deployment-protocol.md` | Says "NEVER merge staging into main", promote by cherry-pick | **Done**: the protocol now describes fast-forward promotion (in use since 2026-11-17) | mem:project_v4_state_2026_11_16 ("staging/main joined"); mem:reference_whg_promotion_is_cherry_pick |
 
 ---
 
@@ -246,7 +246,7 @@ switch ON since 2026-10-21 (mem:project_landing_pages_325), so rehearse every ch
 | Retire the legacy `whg` / `pub` ES paths | After the snapshot (§4.2) and once nothing reads `ES_WHG` (e.g. `api/views.py:559,644-648`) | `snapshot_legacy_clusters.py`; mem:reference_dev_shares_prod_es_indexes (dev + prod share indexes: a retirement hits both) |
 | v3 pages | Per D3: portal templates, `/search/`, `/reconciliation/` (built-in MyD) | `places/v4_landing.py:66-94`; `main/views.py:591` |
 | Sitemap | Point at v4 pages per D3 | `sitemap/views.py` |
-| Deprecated docs and promises | Workbench "Coming with v4" copy; `/development/` rewrite; `deployment-protocol.md` cherry-pick section | §3 |
+| Deprecated docs and promises | Workbench "Coming with v4" copy; `/development/` rewrite | §3 |
 | Analytics | Retire the `MyD: *` funnel panel if built-in MyD is retired | `main/views.py:1229-1260` |
 | Memory / CLAUDE.md | Update "currently `3.5-beta`" and the v4 notes | §1.1 S7 |
 
