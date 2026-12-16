@@ -681,19 +681,6 @@ def crc_reconcile_search(normalised_query: dict, user=None, namespaces: set[str]
         body["lat"] = float(lat)
         body["lng"] = float(lng)
         body["radius"] = float(radius)
-        # A circle with NO name must also carry the circle as `bounds`. The gateway's
-        # /api/reconcile returns empty for any query that has no `query`, no `contained_in` and
-        # no `bounds` — before it ever looks at lat/lng/radius (indexing repo
-        # gateway/reconcile.py, `if not has_query and not req.contained_in and not req.bounds`).
-        # So a documented circle-only query returned nothing on prod, with or without `type`.
-        # Sending the polygon too gets past that guard without changing what is matched: the
-        # gateway still resolves the region from lat/lng/radius as an H3 disc (that branch is
-        # tried before `bounds`) and uses `bounds` only if the disc cannot be built. Named
-        # circle queries are sent exactly as before.
-        if not body.get("query") and not raw.get("contained_in"):
-            bounds = normalised_query.get("bounds")
-            if bounds:
-                body["bounds"] = bounds
     else:
         bounds = normalised_query.get("bounds")
         if bounds:

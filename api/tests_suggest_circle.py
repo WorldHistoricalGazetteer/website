@@ -3,8 +3,8 @@
 It used to answer `{"result": []}` for any request without a prefix, even though `POST /reconcile` answers
 the same circle-only question (place#345). It now answers with the places in the circle. The tests drive the
 REAL view and the REAL gateway client; only `requests.post` is replaced, by a fake gateway that applies the
-gateway's own early-return rule (no `query`, no `contained_in`, no `bounds` => empty), so a request that
-reached it without the circle polygon would fail here. Nothing reaches the CRC gateway or Elasticsearch.
+gateway's own early-return rule (no `query`, circle, `contained_in` or `bounds` => empty), so a request
+that reached it without the circle would fail here. Nothing reaches the CRC gateway or Elasticsearch.
 
 Presence controls: no prefix AND no circle is still an empty answer; a prefix still takes the old path.
 """
@@ -43,7 +43,8 @@ class SuggestCircleOnly(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual([c["name"] for c in data["result"]], ["London"])
         self.assertEqual(len(gateway.bodies), 1)
-        self.assertIn("bounds", gateway.bodies[0], "the circle must reach the gateway past its early-return guard")
+        self.assertEqual(gateway.bodies[0].get("radius"), 10.0)
+        self.assertNotIn("bounds", gateway.bodies[0])
         legacy.assert_not_called()
         suggest_search.assert_not_called()
 
