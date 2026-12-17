@@ -128,6 +128,7 @@ urlpatterns = [
 
                   # static content
                   path('about/', TemplateView.as_view(template_name="main/about.html"), name="about"),
+                  path('logos/', TemplateView.as_view(template_name="main/logos.html"), name="logos"),
                   path('principles/', views.principles_view, name="principles"),
                   # Retired v1/v2 "About" siblings: permanent redirects to what replaced them.
                   path('licensing/', RedirectView.as_view(pattern_name='licenses', permanent=True)),

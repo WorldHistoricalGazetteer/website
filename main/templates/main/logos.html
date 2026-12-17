@@ -1,0 +1,49 @@
+{% extends "main/base_webpack.html" %}
+{% load static %}
+
+{% block title %}<title>WHG · Logos</title>{% endblock %}
+
+{% block extra_head %}
+  <style>
+    .logo-preview {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 14rem;
+      padding: 1rem;
+    }
+    .logo-preview img { max-width: 100%; max-height: 100%; }
+    /* A tinted checkerboard, so that white fill and see-through areas look different */
+    .logo-checker { background: repeating-conic-gradient(#f4b860 0 25%, #f9d9a4 0 50%) 0 0 / 24px 24px; }
+  </style>
+{% endblock %}
+
+{% block content %}
+  <div class="container my-3">
+    <h3>WHG logos</h3>
+    <p>All are transparent around the logo, and are for light backgrounds. The chequered preview shows
+      which versions also have see-through towers. Click a preview to open the file at full size.</p>
+
+    <h5 class="mt-4">Name alongside</h5>
+    <div class="row g-3">
+      {% static 'images/whg_logo_name_beside.png' as url %}
+      {% include "main/_logo_card.html" with url=url label="White towers" meta="PNG, 2283 × 471" %}
+      {% static 'images/whg_logo_name_beside_clear.png' as url %}
+      {% include "main/_logo_card.html" with url=url label="See-through towers" meta="PNG, 2283 × 471" %}
+    </div>
+
+    <h5 class="mt-4">Name beneath</h5>
+    <div class="row g-3">
+      {% static 'images/whg_logo_name_beneath.png' as url %}
+      {% include "main/_logo_card.html" with url=url label="White towers" meta="PNG, 734 × 688" %}
+      {% static 'images/whg_logo_name_beneath_clear.png' as url %}
+      {% include "main/_logo_card.html" with url=url label="See-through towers" meta="PNG, 734 × 688" %}
+    </div>
+
+    <h5 class="mt-4">Logo alone</h5>
+    <div class="row g-3">
+      {% static 'images/whg_logo.svg' as url %}
+      {% include "main/_logo_card.html" with url=url label="White towers" meta="SVG (contains a 501 px wide bitmap)" %}
+    </div>
+  </div>
+{% endblock %}

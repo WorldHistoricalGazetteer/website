@@ -1,0 +1,12 @@
+<div class="col-md-6">
+  <div class="card h-100">
+    <a class="logo-preview logo-checker" href="{{ url }}">
+      <img src="{{ url }}" alt="World Historical Gazetteer logo, {{ label|lower }}">
+    </a>
+    <div class="card-body">
+      <strong>{{ label }}</strong> <span class="text-muted small">{{ meta }}</span><br>
+      <a href="{{ url }}" download>Download</a>
+      <div class="small text-break user-select-all">https://{{ request.get_host }}{{ url }}</div>
+    </div>
+  </div>
+</div>

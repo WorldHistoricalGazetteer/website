@@ -4,7 +4,7 @@ import io
 import subprocess
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 STATIC = Path(__file__).resolve().parent.parent / 'whg' / 'static'
 IMAGES = STATIC / 'images'
@@ -19,6 +19,15 @@ def mark():
                          check=True, capture_output=True).stdout
     im = Image.open(io.BytesIO(png)).convert('RGBA')
     return im.crop(im.getbbox())
+
+
+def cut_out(im):
+    """Make the logo's white fill see-through: whiteness (the red channel, 0 in the blue) becomes alpha."""
+    r, _, _, a = im.split()
+    ink = r.point(lambda v: min(255, round((255 - v) * 255 / 225)))
+    out = Image.new('RGBA', im.size, BLUE)
+    out.putalpha(ImageChops.multiply(a, ink))
+    return out
 
 
 def text(lines, size, gap):
@@ -41,16 +50,15 @@ def save(name, size, placed):
     print(name, canvas.size)
 
 
-logo = mark()
+for suffix, logo in (('', mark()), ('_clear', cut_out(mark()))):
+    name = text(['World Historical Gazetteer'], 130, 0)
+    gap = 56
+    h = max(logo.height, name.height)
+    save(f'whg_logo_name_beside{suffix}.png', (logo.width + gap + name.width, h),
+         [(logo, (0, (h - logo.height) // 2)), (name, (logo.width + gap, (h - name.height) // 2))])
 
-name = text(['World Historical Gazetteer'], 130, 0)
-gap = 56
-h = max(logo.height, name.height)
-save('whg_logo_name_beside.png', (logo.width + gap + name.width, h),
-     [(logo, (0, (h - logo.height) // 2)), (name, (logo.width + gap, (h - name.height) // 2))])
-
-name = text(['World Historical', 'Gazetteer'], 90, 20)
-gap = 40
-w = max(logo.width, name.width)
-save('whg_logo_name_beneath.png', (w, logo.height + gap + name.height),
-     [(logo, ((w - logo.width) // 2, 0)), (name, ((w - name.width) // 2, logo.height + gap))])
+    name = text(['World Historical', 'Gazetteer'], 90, 20)
+    gap = 40
+    w = max(logo.width, name.width)
+    save(f'whg_logo_name_beneath{suffix}.png', (w, logo.height + gap + name.height),
+         [(logo, ((w - logo.width) // 2, 0)), (name, ((w - name.width) // 2, logo.height + gap))])
