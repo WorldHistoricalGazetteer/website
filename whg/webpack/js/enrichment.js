@@ -331,7 +331,7 @@ function scopeText(data) {
                 ? `Scope: <strong>one basin</strong>${lvl}, the one containing the point where all ${esc(p.n_located)} located records lie.`
                 : `Scope: <strong>one basin</strong>${lvl}, the one containing this location.`;
         case 'locus_points':
-            return `Scope: <strong>one basin</strong>${lvl}, the one containing the most central of the ${esc(p.n_located)} located records (they lie within ${esc(p.span_km)} km of each other). Records far from that one are set aside, and other basins they fall in are named in the profile.`;
+            return `Scope: <strong>one basin</strong>${lvl}, the one containing the most central of the ${esc(p.n_located)} located records (they lie within ${esc(p.span_km)} km of each other). ${p.administrative_left_out ? ` ${esc(p.administrative_left_out)} record${p.administrative_left_out === 1 ? ' is an administrative area, whose point says nothing about a settlement, so it is not sent.' : 's are administrative areas, whose points say nothing about a settlement, so they are not sent.'}` : ''} Records far from that one are set aside, and other basins they fall in are named in the profile.`;
         case 'area': {
             const nb = unit.n_basins != null ? `, aggregated over ${esc(unit.n_basins)} basin${unit.n_basins === 1 ? '' : 's'}` : '';
             const why = p.tight_km != null

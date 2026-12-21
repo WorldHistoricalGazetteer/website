@@ -173,3 +173,20 @@ class LocusPointsTests(SimpleTestCase):
         self.assertEqual(wm._locus_view(loc), {"points_received": 7, "points_used": 6,
                                                "points_set_aside": 1, "other_basins": 1})
         self.assertIsNone(wm._locus_view(None))
+
+    def test_administrative_areas_are_not_sent_but_unknown_types_stay(self):
+        def m(key, x, y, types=None):
+            return {"key": key, "repr_point": [x, y], "types": types or []}
+        plan = edop.plan_locus([m("town", 0, 0, ["populated place"]), m("unknown", 0.1, 0),
+                                m("county", 0.3, 0.3, ["administrative area"]),
+                                m("mixed", 0.05, 0, ["administrative area", "populated place"])])
+        self.assertEqual(plan["kind"], "locus_points")
+        self.assertEqual(len(plan["profile_points"]), 3)
+        self.assertNotIn([0.3, 0.3], plan["profile_points"])
+        self.assertEqual(plan["administrative_left_out"], 1)
+        self.assertEqual(plan["groups"], [["town", "unknown", "county", "mixed"]])   # still all in the locus
+
+    def test_only_administrative_areas_are_all_sent(self):
+        plan = edop.plan_locus([m for m in ({"key": "a", "repr_point": [0, 0], "types": ["administrative area"]},
+                                            {"key": "b", "repr_point": [0.2, 0], "types": ["administrative area"]})])
+        self.assertEqual((len(plan["profile_points"]), plan["administrative_left_out"]), (2, 0))
