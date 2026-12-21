@@ -243,6 +243,17 @@ def _safe_runs(runs) -> list:
     return out
 
 
+def _locus_view(loc) -> Optional[dict]:
+    """What the modal says about a locus POST: how many points were set aside and how many
+    other basins the text names. EDOPS writes the sentences; this is only the counts."""
+    if not isinstance(loc, dict):
+        return None
+    aside = loc.get("points_set_aside") if isinstance(loc.get("points_set_aside"), list) else []
+    others = loc.get("other_basins") if isinstance(loc.get("other_basins"), list) else []
+    return {"points_received": loc.get("points_received"), "points_used": len(loc.get("points_used") or []),
+            "points_set_aside": len(aside), "other_basins": len(others)}
+
+
 def edops_profile(result: dict) -> dict:
     """The modal's ``profile`` from one ``edop_client.fetch_profile`` result (any status)."""
     base = {"generated_text": True, "generated_by": "edops-rules", "status": result.get("status"),
@@ -258,6 +269,7 @@ def edops_profile(result: dict) -> dict:
     return {**base, "generated_by": raw.get("generated_by") or "edops-rules", "sections": sections,
             "level": raw.get("level_served"), "level_requested": raw.get("level_requested"),
             "note": raw.get("level_note"), "point_moved": bool(raw.get("point_moved")),
+            "locus": _locus_view(raw.get("locus")),
             "citation": raw.get("citation"), "template_version": raw.get("template_version"),
             "wikipedia": wiki if isinstance(wiki, str) and wiki.startswith("https://") else None,
             "sources": _listed_sources(raw.get("sources") or {})}

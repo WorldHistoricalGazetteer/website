@@ -44,11 +44,18 @@ Scope choice (SG, delegated 2026-10-21; see ``plan_concordance`` / ``plan_locus`
 for a multi-member concordance; for a locus, per-member ``basin``, or one ``area`` only
 when the cluster is spatially tight (``LOCUS_TIGHT_KM``).
 
-EDOPS v1 alpha (place#376; dev only, see ``whg/settings.py``): ``GET /api/profile`` is
-asked beside each basin signature when ``settings.EDOP_PROFILE`` is on. It takes a point
-and a level, and WHG sends no ``name``. A level-8 request is answered with the level-6
-parent basin's profile, which says so. v1 answers also carry a ``sources`` block (used /
-not_applied, with licences). The live 0.4 service has neither, and both are supported.
+EDOPS v1 alpha (place#376; see ``whg/settings.py``): ``GET /api/profile`` is asked beside
+each basin signature when ``settings.EDOP_PROFILE`` is on. It takes a point and a level, and
+WHG sends no ``name``. Since 2026-12-21 a level-8 request is answered with the level-8 basin's
+own profile (``level_served`` 8, no ``level_note``). v1 answers also carry a ``sources``
+block (used / not_applied, with licences). The live 0.4 service has neither, and both are
+supported.
+
+A tight locus, with profiles on, is sent as POINTS (``POST /api/profile``, Karl Grossner's
+note of 2026-12-21), not as a hull: EDOPS profiles the basin holding the medoid (the most
+central point), sets aside points over 5 km from it and names other basins. The signature is
+then asked at that medoid with ``scope=basin``. WHG works out the medoid the same way, so
+both go out at once, and the signature is asked again if EDOPS's medoid is elsewhere.
 
 Tests use a fake ``transport`` and the recorded fixtures; nothing here is called live
 from the test suite.
@@ -155,6 +162,11 @@ MAX_HULL_VERTICES = 64
 WKT_DECIMALS = 5
 # Members closer than this to each other count as the same location (a single point).
 SAME_POINT_KM = 0.05
+# At most this many distinct points go to POST /api/profile for one locus. A recipe asks for
+# at most 100 candidates, so a locus cannot hold more; EDOPS has said it will cap the body.
+LOCUS_MAX_POINTS = 100
+# EDOPS's medoid and ours are the same point to within this many degrees (about 1 m).
+MEDOID_TOLERANCE_DEG = 1e-5
 
 Transport = Callable[[str, dict, tuple], tuple]
 
@@ -234,6 +246,26 @@ def profile_request(lon: float, lat: float, level: int = BASIN_LEVEL) -> dict:
     return {"lat": round(float(lat), 6), "lon": round(float(lon), 6), "level": level}
 
 
+def profile_points_request(points: Iterable, level: int = BASIN_LEVEL) -> dict:
+    """Body for ``POST /api/profile``: the distinct points of one locus. No ``name``."""
+    seen, out = set(), []
+    for p in points:
+        q = (round(float(p[0]), 6), round(float(p[1]), 6))
+        if q not in seen:
+            seen.add(q)
+            out.append([q[0], q[1]])
+    return {"points": out[:LOCUS_MAX_POINTS], "level": level}
+
+
+def medoid(points: Iterable) -> Optional[list]:
+    """The point with the least total great-circle distance to the others (the first on a
+    tie), as EDOPS defines it. ``None`` for no points."""
+    pts = [[float(p[0]), float(p[1])] for p in points]
+    if not pts:
+        return None
+    return min(pts, key=lambda a: sum(haversine_km(a, b) for b in pts))
+
+
 def cache_key(params: dict, path: str = SIGNATURE_PATH) -> str:
     body = {"u": base_url(), "p": params}
     if path != SIGNATURE_PATH:
@@ -258,9 +290,12 @@ def _requests_transport(url: str, params: dict, timeout: tuple) -> tuple:
     if _running_tests():
         raise RuntimeError("EDOPS is not called from automated tests")
     import requests
-    resp = requests.get(url, params=params, timeout=timeout,
-                        headers={"Accept": "application/json",
-                                 "User-Agent": "WHG/World-Historical-Gazetteer (+https://whgazetteer.org)"})
+    headers = {"Accept": "application/json",
+               "User-Agent": "WHG/World-Historical-Gazetteer (+https://whgazetteer.org)"}
+    if "points" in params:             # a locus: a JSON body, not a query string
+        resp = requests.post(url, json=params, timeout=timeout, headers=headers)
+    else:
+        resp = requests.get(url, params=params, timeout=timeout, headers=headers)
     return resp.status_code, resp.text
 
 
@@ -808,8 +843,10 @@ def plan_locus(members: list) -> dict:
     ``years`` ([start, end]).
 
     * no member has a location -> ``no_location``;
-    * all within LOCUS_TIGHT_KM of each other -> ONE ``area`` over their hull (or ``basin``
-      when they are all at one point), Band T only for a single shared year;
+    * all within LOCUS_TIGHT_KM of each other -> with profiles on, ``locus_points`` (a basin
+      signature at their medoid and a profile from POSTing the points); otherwise ONE
+      ``area`` over their hull (or ``basin`` when they are all at one point), Band T only
+      for a single shared year;
     * otherwise -> per-member ``basin`` (each with its own years), for at most
       LOCUS_MAX_MEMBER_SIGNATURES members; the rest are listed as not looked up.
 
@@ -835,6 +872,15 @@ def plan_locus(members: list) -> dict:
         lon, lat = pts[0][:2]
         return {**base, "kind": "basin", "level": BASIN_LEVEL, "requests": [basin_request(lon, lat, years)],
                 "groups": [[m["key"] for m in located]], "years": yblock}
+    if spread <= LOCUS_TIGHT_KM and profile_enabled():
+        # Points, not a hull (see the module note): the signature is at the medoid, so Band T
+        # takes the locus's whole span, as for one place.
+        years, yblock = _years_block(union)
+        mid = medoid(pts)
+        return {**base, "kind": "locus_points", "level": BASIN_LEVEL,
+                "requests": [basin_request(mid[0], mid[1], years)],
+                "profile_points": profile_points_request(pts)["points"],
+                "groups": [[m["key"] for m in located]], "years": yblock}
     if spread <= LOCUS_TIGHT_KM:
         from django.contrib.gis.geos import Point
         years, yblock = _years_block(union)
@@ -857,24 +903,40 @@ def plan_locus(members: list) -> dict:
             "no_location": [m["key"] for m in members if not valid_point(m.get("repr_point"))]}
 
 
-def profile_requests(requests_: list) -> list:
+def profile_requests(requests_: list, plan: Optional[dict] = None) -> list:
     """One profile request per signature request, None where there is none to make: profiles
-    are off, or the signature is of an area (EDOPS profiles describe a point)."""
+    are off, or the signature is of an area (EDOPS profiles describe a point). For a
+    ``locus_points`` plan the one request is the POST of its points."""
     on = profile_enabled()
+    if on and plan and plan.get("profile_points"):
+        return [{"points": plan["profile_points"], "level": plan.get("level") or BASIN_LEVEL}]
     return [profile_request(r["lon"], r["lat"], r["level"]) if on and r.get("scope") == "basin" else None
             for r in requests_]
 
 
-def run_with_profiles(requests_: list, *, transport: Optional[Transport] = None) -> tuple[list, list]:
-    """``(signature results, profile results or None)``, all asked in parallel."""
-    wanted = profile_requests(requests_)
+def run_with_profiles(requests_: list, *, transport: Optional[Transport] = None,
+                      plan: Optional[dict] = None) -> tuple[list, list]:
+    """``(signature results, profile results or None)``, all asked in parallel. For a
+    ``locus_points`` plan the signature is re-asked at EDOPS's medoid if that is not the
+    one WHG worked out (the profile and the signature must describe the same basin)."""
+    wanted = profile_requests(requests_, plan)
     asks = [(fetch_signature, p) for p in requests_] + [(fetch_profile, p) for p in wanted if p]
     if not asks:
         return [], []
     with ThreadPoolExecutor(max_workers=max(1, min(2 * LOCUS_WORKERS, len(asks)))) as pool:
         done = list(pool.map(lambda a: a[0](a[1], transport=transport), asks))
     rest = iter(done[len(requests_):])
-    return done[:len(requests_)], [next(rest) if p else None for p in wanted]
+    sigs, profs = done[:len(requests_)], [next(rest) if p else None for p in wanted]
+    if plan and plan.get("profile_points") and len(requests_) == 1 and profs[0]:
+        raw = profs[0].get("raw") if profs[0].get("status") == STATUS_OK else None
+        mid = (raw or {}).get("locus", {}).get("medoid") if isinstance(raw, dict) else None
+        ask = requests_[0]
+        if (isinstance(mid, dict) and mid.get("lon") is not None and mid.get("lat") is not None
+                and (abs(float(mid["lon"]) - ask["lon"]) > MEDOID_TOLERANCE_DEG
+                     or abs(float(mid["lat"]) - ask["lat"]) > MEDOID_TOLERANCE_DEG)):
+            again = {**ask, "lon": round(float(mid["lon"]), 6), "lat": round(float(mid["lat"]), 6)}
+            sigs = [fetch_signature(again, transport=transport)]
+    return sigs, profs
 
 
 def attribution(results: list) -> dict:

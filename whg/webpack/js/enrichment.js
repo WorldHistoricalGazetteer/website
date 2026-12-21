@@ -330,6 +330,8 @@ function scopeText(data) {
             return p.n_located > 1
                 ? `Scope: <strong>one basin</strong>${lvl}, the one containing the point where all ${esc(p.n_located)} located records lie.`
                 : `Scope: <strong>one basin</strong>${lvl}, the one containing this location.`;
+        case 'locus_points':
+            return `Scope: <strong>one basin</strong>${lvl}, the one containing the most central of the ${esc(p.n_located)} located records (they lie within ${esc(p.span_km)} km of each other). Records far from that one are set aside, and other basins they fall in are named in the profile.`;
         case 'area': {
             const nb = unit.n_basins != null ? `, aggregated over ${esc(unit.n_basins)} basin${unit.n_basins === 1 ? '' : 's'}` : '';
             const why = p.tight_km != null
@@ -362,7 +364,7 @@ function bandsHTML(summary) {
         const notes = (t.notes || []).map((n) => `<li>${esc(n)}</li>`).join('');
         h += `<details class="enr-band" data-band="T" open><summary><span class="enr-band-letter">T</span>
             Temporal, ${esc(spanText(t.years))}</summary>
-            <p class="enr-band-desc">Reconstructed climate anomalies (LMR v2.1), volcanic events (eVolv2k v4) and land use (HYDE 3.4) for these years.</p>
+            <p class="enr-band-desc">Reconstructed climate anomalies (LMR v2.1), volcanic events (eVolv2k v4) and land use (HYDE 3.5) for these years.</p>
             ${t.status === 'ok' ? `<table class="enr-table">${items}</table>` : '<p class="text-muted">EDOPS could not compute the temporal band for this request.</p>'}
             ${notes ? `<ul class="enr-notes">${notes}</ul>` : ''}</details>`;
     }

@@ -122,3 +122,54 @@ class V1Tests(SimpleTestCase):
             res = edop.fetch_signature(edop.area_request("POLYGON((0 0,1 0,1 1,0 0))"), transport=FakeTransport(AREA))
             p = wm.fetch_whgmodal(res, None)["profile"]
         self.assertEqual(p["status"], "not_offered")
+
+
+@override_settings(CACHES=LOCMEM, EDOP_ENABLED=True, EDOP_PROFILE=True,
+                   EDOP_BASE_URL="https://edopsv1a.computingplace.org")
+class LocusPointsTests(SimpleTestCase):
+    """A tight locus is sent as points (POST /api/profile), the signature at the medoid."""
+    PTS = [[7.576916, 50.34635], [7.57883, 50.35357], [7.58401, 50.346249], [7.594395, 50.353328],
+           [7.595885, 50.358468], [7.599486, 50.356728], [7.585528, 50.368806]]
+
+    def setUp(self):
+        caches["default"].clear()
+
+    def plan(self, **kw):
+        return edop.plan_locus([{"key": f"k{i}", "repr_point": p} for i, p in enumerate(self.PTS)])
+
+    def test_plan_is_points_with_a_signature_at_the_medoid(self):
+        plan = self.plan()
+        self.assertEqual(plan["kind"], "locus_points")
+        (req,) = plan["requests"]
+        self.assertEqual((req["scope"], req["lon"], req["lat"]), ("basin", 7.594395, 50.353328))  # Karl's Koblenz medoid
+        self.assertEqual(len(plan["profile_points"]), 7)
+        self.assertEqual(edop.profile_requests(plan["requests"], plan),
+                         [{"points": plan["profile_points"], "level": 8}])
+
+    def test_without_profiles_a_tight_locus_is_still_an_area(self):
+        with override_settings(EDOP_PROFILE=False):
+            self.assertEqual(self.plan()["kind"], "area")
+
+    def test_points_are_posted_and_a_different_medoid_re_asks_the_signature(self):
+        plan = self.plan()
+        body = {"locus": {"medoid": {"lon": 7.5, "lat": 50.3}}, "sections": [], "level_served": 8}
+        t = ByPath(SIG, (200, json.dumps(body)))
+        sigs, (prof,) = edop.run_with_profiles(plan["requests"], transport=t, plan=plan)
+        profile_calls = [p for u, p in t.calls if u.endswith("/api/profile")]
+        self.assertEqual(profile_calls, [{"points": plan["profile_points"], "level": 8}])
+        sig_calls = [p for u, p in t.calls if u.endswith("/api/signature")]
+        self.assertEqual(len(sig_calls), 2)                              # asked again, at EDOPS's medoid
+        self.assertEqual((sig_calls[1]["lon"], sig_calls[1]["lat"]), (7.5, 50.3))
+
+    def test_the_same_medoid_asks_the_signature_once(self):
+        plan = self.plan()
+        body = {"locus": {"medoid": {"lon": 7.594395, "lat": 50.353328}}, "sections": []}
+        t = ByPath(SIG, (200, json.dumps(body)))
+        edop.run_with_profiles(plan["requests"], transport=t, plan=plan)
+        self.assertEqual(len([1 for u, _ in t.calls if u.endswith("/api/signature")]), 1)
+
+    def test_modal_reports_what_was_set_aside(self):
+        loc = {"points_received": 7, "points_used": [{}] * 6, "points_set_aside": [{}], "other_basins": [{}]}
+        self.assertEqual(wm._locus_view(loc), {"points_received": 7, "points_used": 6,
+                                               "points_set_aside": 1, "other_basins": 1})
+        self.assertIsNone(wm._locus_view(None))

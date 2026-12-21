@@ -149,7 +149,7 @@ def _edops_budget(request, plan):
     """ATLAS_PUBLIC callers are also charged for each request that would go to EDOPS."""
     if is_public_caller(request.user):
         from api.edop_client import profile_requests
-        n = len(plan["requests"]) + sum(1 for p in profile_requests(plan["requests"]) if p)
+        n = len(plan["requests"]) + sum(1 for p in profile_requests(plan["requests"], plan) if p)
         return public_throttle(request, "edops", n)
     return None
 
@@ -356,7 +356,7 @@ def atlas_locus_environment(request):
     refused = _edops_budget(request, plan)
     if refused is not None:
         return refused
-    results, profiles = edop.run_with_profiles(plan["requests"])
+    results, profiles = edop.run_with_profiles(plan["requests"], plan=plan)
     out = _environment_payload(plan, results, members, profiles)
     out["elapsed_ms"] = int((time.monotonic() - t0) * 1000)
     return JsonResponse(out)

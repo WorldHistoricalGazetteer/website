@@ -74,8 +74,14 @@ function edopsProfileHTML(w, p, statusSentence, shared) {
     if (p.level_requested && p.level && p.level !== p.level_requested) {
         notes.push(`This text describes the larger level ${p.level} basin around the place. The Signature and Charts tabs describe the level ${p.level_requested} basin inside it, so figures differ.`);
     }
+    if (p.locus) {
+        const l = p.locus;
+        notes.push(`This profile describes the most central of the ${l.points_received} points given for this locus.`
+            + (l.points_set_aside ? ` ${l.points_set_aside} lying more than 5 km from it ${l.points_set_aside === 1 ? 'was' : 'were'} set aside.` : '')
+            + (l.other_basins ? ` Points in ${l.other_basins} other basin${l.other_basins === 1 ? '' : 's'} are named in the Surroundings section.` : ''));
+    }
     if (p.point_moved) notes.push('The location is just off the coast, so EDOPS used the nearest basin.');
-    if (shared > 1) notes.push('This text was written for the location of the first of these records.');
+    if (shared > 1 && !p.locus) notes.push('This text was written for the location of the first of these records.');
     const secs = (p.sections || []).map((s) => `<section class="em-section" data-scale="${esc(s.scale)}">`
         + `<h4 class="em-h">${esc(s.title)}${s.scale === 'note' ? '' : ` ${scaleBadge(s.scale)}`}</h4><p>${sectionText(s)}</p></section>`).join('');
     return '<div class="em-meta"><span class="em-generated">Generated text</span>'
