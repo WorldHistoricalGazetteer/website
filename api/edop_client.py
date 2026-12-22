@@ -838,16 +838,15 @@ def plan_concordance(members: list, span=None) -> dict:
             "requests": [area_request(wkt, single)], "years": yblock, "withheld": withheld}
 
 
-ADMINISTRATIVE_TYPE = "administrative area"     # places.record_group.GN_FEATURE_CLASSES["a"]
-
-
-def _administrative_only(m: dict) -> bool:
-    """True for a member whose only known type is an administrative area (a GeoNames A class).
-    Its point is a representative one that says nothing about a settlement, and EDOPS found
-    such points to be the cause of every stray point in its test loci. A member with no
-    readable type stays in: only GeoNames classes are readable (place#267)."""
-    types = [str(t).lower() for t in (m.get("types") or [])]
-    return bool(types) and all(t == ADMINISTRATIVE_TYPE for t in types)
+def _has_extent(m: dict) -> bool:
+    """True for a member whose geometry is not a single point (its convex hull, `hull_wkt`,
+    is a line or polygon). Its repr_point is then a centroid of an area, which need not lie
+    in any settlement: EDOPS found such points to be the cause of its stray points. A member
+    with no hull (not fetched in full) is kept: nothing is known against it."""
+    if m.get("has_extent") is True:          # posted by the locus page (places.gloss.member_from_hit)
+        return True
+    wkt = (m.get("hull_wkt") or "").lstrip().upper()
+    return bool(wkt) and not wkt.startswith("POINT")
 
 
 def plan_locus(members: list) -> dict:
@@ -889,13 +888,13 @@ def plan_locus(members: list) -> dict:
         # Points, not a hull (see the module note): the signature is at the medoid, so Band T
         # takes the locus's whole span, as for one place.
         years, yblock = _years_block(union)
-        sel = [m for m in located if not _administrative_only(m)]
+        sel = [m for m in located if not _has_extent(m)]
         used = [m["repr_point"] for m in (sel or located)]
         mid = medoid(used)
         return {**base, "kind": "locus_points", "level": BASIN_LEVEL,
                 "requests": [basin_request(mid[0], mid[1], years)],
                 "profile_points": profile_points_request(used)["points"],
-                "administrative_left_out": len(located) - len(sel) if sel else 0,
+                "areas_left_out": len(located) - len(sel) if sel else 0,
                 "groups": [[m["key"] for m in located]], "years": yblock}
     if spread <= LOCUS_TIGHT_KM:
         from django.contrib.gis.geos import Point

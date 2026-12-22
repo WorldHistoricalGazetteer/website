@@ -174,19 +174,29 @@ class LocusPointsTests(SimpleTestCase):
                                                "points_set_aside": 1, "other_basins": 1})
         self.assertIsNone(wm._locus_view(None))
 
-    def test_administrative_areas_are_not_sent_but_unknown_types_stay(self):
-        def m(key, x, y, types=None):
-            return {"key": key, "repr_point": [x, y], "types": types or []}
-        plan = edop.plan_locus([m("town", 0, 0, ["populated place"]), m("unknown", 0.1, 0),
-                                m("county", 0.3, 0.3, ["administrative area"]),
-                                m("mixed", 0.05, 0, ["administrative area", "populated place"])])
+    def test_members_with_an_area_are_not_sent_but_unknown_geometry_stays(self):
+        def m(key, x, y, hull=None):
+            return {"key": key, "repr_point": [x, y], "hull_wkt": hull}
+        sq = "POLYGON ((0 0, 0.6 0, 0.6 0.6, 0 0.6, 0 0))"
+        plan = edop.plan_locus([m("town", 0, 0, "POINT (0 0)"), m("unknown", 0.1, 0),
+                                m("county", 0.3, 0.3, sq), m("river", 0.05, 0, "LINESTRING (0 0, 0.1 0)")])
         self.assertEqual(plan["kind"], "locus_points")
-        self.assertEqual(len(plan["profile_points"]), 3)
+        self.assertEqual(len(plan["profile_points"]), 2)
         self.assertNotIn([0.3, 0.3], plan["profile_points"])
-        self.assertEqual(plan["administrative_left_out"], 1)
-        self.assertEqual(plan["groups"], [["town", "unknown", "county", "mixed"]])   # still all in the locus
+        self.assertEqual(plan["areas_left_out"], 2)
+        self.assertEqual(plan["groups"], [["town", "unknown", "county", "river"]])   # still all in the locus
 
-    def test_only_administrative_areas_are_all_sent(self):
-        plan = edop.plan_locus([m for m in ({"key": "a", "repr_point": [0, 0], "types": ["administrative area"]},
-                                            {"key": "b", "repr_point": [0.2, 0], "types": ["administrative area"]})])
-        self.assertEqual((len(plan["profile_points"]), plan["administrative_left_out"]), (2, 0))
+    def test_posted_extent_flag_survives_into_the_plan(self):
+        from places.gloss import member_from_hit
+        hit = lambda pid, x, flag: {"place_id": pid, "title": pid, "namespace": "gn", "repr_point": [x, 0],
+                                    **({"has_extent": flag} if flag is not None else {})}
+        ms = [member_from_hit(hit("gn:1", 0, False)), member_from_hit(hit("gn:2", 0.1, True)),
+              member_from_hit(hit("gn:3", 0.2, "yes"))]       # only a literal true counts
+        plan = edop.plan_locus(ms)
+        self.assertEqual((len(plan["profile_points"]), plan["areas_left_out"]), (2, 1))
+
+    def test_only_areas_are_all_sent(self):
+        sq = "POLYGON ((0 0, 0.2 0, 0.2 0.2, 0 0))"
+        plan = edop.plan_locus([{"key": "a", "repr_point": [0, 0], "hull_wkt": sq},
+                                {"key": "b", "repr_point": [0.2, 0], "hull_wkt": sq}])
+        self.assertEqual((len(plan["profile_points"]), plan["areas_left_out"]), (2, 0))

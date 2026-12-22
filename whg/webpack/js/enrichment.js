@@ -132,6 +132,15 @@ function wikipediaLinksToPost(m) {
     return wp.slice(0, MAX_POSTED_WIKIPEDIA_PER_MEMBER).map((l) => ({ type: l.type, identifier: l.identifier }));
 }
 
+/* True when any of a member's geometries is not a Point or MultiPoint (a line or area, whose centre
+ * need not lie in a settlement). Only a flag is posted, never the shapes. */
+function hasExtent(m) {
+    return (Array.isArray(m.geometries) ? m.geometries : []).some((g) => {
+        const t = g && ((g.geometry && g.geometry.type) || g.type);
+        return !!t && !/Point$/.test(t);   // as locus.js: a (Multi)Point is points
+    });
+}
+
 /** Locus page: POST the selected cluster's members (capped, slimmed) to the two locus
  * endpoints. ``cap`` is capPostedMembers' answer, for the "first 200 of N" note.
  * ``temporal`` is the recipe's date window (or null): the gloss shows it and the Wikidata
@@ -143,6 +152,7 @@ export function locusFetchers(members, { temporal = null } = {}) {
         place_id: m.place_id, title: m.title, namespace: m.namespace, repr_point: m.repr_point,
         names: m.names, types: m.types, ccodes: m.ccodes, temporal_range: m.temporal_range, timespans: m.timespans,
         links: wikipediaLinksToPost(m),
+        has_extent: hasExtent(m),
     }));
     const dated = temporal ? { temporal } : {};
     const post = (url, extra = {}) => () => getJSON(url, {
@@ -331,7 +341,7 @@ function scopeText(data) {
                 ? `Scope: <strong>one basin</strong>${lvl}, the one containing the point where all ${esc(p.n_located)} located records lie.`
                 : `Scope: <strong>one basin</strong>${lvl}, the one containing this location.`;
         case 'locus_points':
-            return `Scope: <strong>one basin</strong>${lvl}, the one containing the most central of the ${esc(p.n_located)} located records (they lie within ${esc(p.span_km)} km of each other). ${p.administrative_left_out ? ` ${esc(p.administrative_left_out)} record${p.administrative_left_out === 1 ? ' is an administrative area, whose point says nothing about a settlement, so it is not sent.' : 's are administrative areas, whose points say nothing about a settlement, so they are not sent.'}` : ''} Records far from that one are set aside, and other basins they fall in are named in the profile.`;
+            return `Scope: <strong>one basin</strong>${lvl}, the one containing the most central of the ${esc(p.n_located)} located records (they lie within ${esc(p.span_km)} km of each other). ${p.areas_left_out ? ` ${esc(p.areas_left_out)} record${p.areas_left_out === 1 ? ' has an area rather than a point for its location, and an area's centre need not lie in a settlement, so it is not sent.' : 's have areas rather than points for their locations, and an area's centre need not lie in a settlement, so they are not sent.'}` : ''} Records far from that one are set aside, and other basins they fall in are named in the profile.`;
         case 'area': {
             const nb = unit.n_basins != null ? `, aggregated over ${esc(unit.n_basins)} basin${unit.n_basins === 1 ? '' : 's'}` : '';
             const why = p.tight_km != null

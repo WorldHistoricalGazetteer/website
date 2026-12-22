@@ -315,7 +315,7 @@ def member_from_hit(hit: dict) -> Optional[dict]:
            "names": list(dict.fromkeys([title] + [x[:300] for x in names])),
            "types": gateway_types({"types": _items(hit.get("types"))[:30]}, ns)[:30],
            "ccodes": ccodes, "years": years, "part_of": [], "repr_point": point, "hull_wkt": None,
-           "detail": "full"}
+           "has_extent": hit.get("has_extent") is True, "detail": "full"}
     # place#325 Stage 5: a wd: hit's Wikipedia sitelinks, only if the hit carried `links`
     # (the gateway SEARCH model does not declare them today, so none do: see
     # places.wikipedia_links). Read through the same strict URL parser, capped.
