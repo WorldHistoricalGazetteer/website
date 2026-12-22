@@ -839,10 +839,11 @@ def plan_concordance(members: list, span=None) -> dict:
 
 
 def _has_extent(m: dict) -> bool:
-    """True for a member whose geometry is not a single point (its convex hull, `hull_wkt`,
-    is a line or polygon). Its repr_point is then a centroid of an area, which need not lie
-    in any settlement: EDOPS found such points to be the cause of its stray points. A member
-    with no hull (not fetched in full) is kept: nothing is known against it."""
+    """True for a member whose geometry is a line or an area (the gateway's `geom_class`,
+    place#405; the locus page posts it as `has_extent`; a record's own hull is the other
+    source). Its repr_point is then a centre that need not lie in any settlement: EDOPS found
+    such points to be the cause of its stray points. A member with no geometry class (none,
+    or null) is kept: nothing is known against it."""
     if m.get("has_extent") is True:          # posted by the locus page (places.gloss.member_from_hit)
         return True
     wkt = (m.get("hull_wkt") or "").lstrip().upper()

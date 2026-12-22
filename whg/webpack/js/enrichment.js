@@ -132,13 +132,11 @@ function wikipediaLinksToPost(m) {
     return wp.slice(0, MAX_POSTED_WIKIPEDIA_PER_MEMBER).map((l) => ({ type: l.type, identifier: l.identifier }));
 }
 
-/* True when any of a member's geometries is not a Point or MultiPoint (a line or area, whose centre
- * need not lie in a settlement). Only a flag is posted, never the shapes. */
+/* True when the gateway says a member's geometry is a line or an area (``geom_class``, place#405):
+ * its representative point is then a centre that need not lie in a settlement. A member with
+ * no geom_class (null: no geometry, or an older gateway) is NOT flagged. Only the flag is posted. */
 function hasExtent(m) {
-    return (Array.isArray(m.geometries) ? m.geometries : []).some((g) => {
-        const t = g && ((g.geometry && g.geometry.type) || g.type);
-        return !!t && !/Point$/.test(t);   // as locus.js: a (Multi)Point is points
-    });
+    return m && (m.geom_class === 'area' || m.geom_class === 'line');
 }
 
 /** Locus page: POST the selected cluster's members (capped, slimmed) to the two locus
@@ -152,7 +150,7 @@ export function locusFetchers(members, { temporal = null } = {}) {
         place_id: m.place_id, title: m.title, namespace: m.namespace, repr_point: m.repr_point,
         names: m.names, types: m.types, ccodes: m.ccodes, temporal_range: m.temporal_range, timespans: m.timespans,
         links: wikipediaLinksToPost(m),
-        has_extent: hasExtent(m),
+        has_extent: hasExtent(m) === true,
     }));
     const dated = temporal ? { temporal } : {};
     const post = (url, extra = {}) => () => getJSON(url, {
