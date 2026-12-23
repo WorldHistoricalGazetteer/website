@@ -15,6 +15,12 @@ import filterState from './filterState';
 import GazetteerInteraction from './gazetteerInteraction';
 import { temporalFilterClause, withTemporalClause } from './temporalFilter';
 import { atlasNotice } from './atlasNotice.js';
+import { gazetteerBounds } from './gazetteerBounds.js';
+import { fitZoom } from './mapFraming.js';
+
+// A gazetteer opens no closer than this (about 5 degrees across a laptop's map):
+// a small island filling the screen does not say where it is (place#409).
+const GAZETTEER_MAX_ZOOM = 7;
 
 const OVERLAY_SOURCE = 'filter-overlay';
 const OVERLAY_FILL = 'filter-overlay-fill';
@@ -221,6 +227,9 @@ class HeroMap {
         this._settlementDiagnostic = null;
         this._hovered = null;
         this._selected = null;
+        this._wantedGazetteer = null;   // the latest asked for; an older load must not land
+        this._cameraClaim = 0;          // bumped by every framing; an awaited one checks it
+        this.sharedZoom = null;         // ?z of a shared gazetteer link, used by its framing
         // Set true while ``applyProjectionForBounds`` is driving a
         // programmatic projection change; ``_emitProjectionChange``
         // checks this so it doesn't persist a globe-disabled flag from
@@ -501,8 +510,80 @@ class HeroMap {
 
     fitTo(geojson) {
         if (!this.map) return;
-        try { this.map.fitViewport(bbox(geojson)); }
+        try { this.frame(bbox(geojson)); }
         catch (e) { console.warn('heroMap.fitTo: could not fit bounds', e); }
+    }
+
+    /* ── Camera (place#407, place#409) ── */
+
+    /** The map's edges covered by the floating search controls or lying outside
+     *  the window, in px. */
+    _clearInsets() {
+        const m = this.map.getContainer().getBoundingClientRect();
+        let low = m.top;
+        document.querySelectorAll('#floating_search > *').forEach((el) => {
+            const b = el.getBoundingClientRect();
+            if (b.width > 0 && b.height > 0) low = Math.max(low, b.bottom);
+        });
+        const bottom = Math.max(0, m.bottom - window.innerHeight);
+        // On a short map the controls are most of it: never give up over a third.
+        const top = Math.min(Math.max(low, 0) - m.top, (m.height - bottom) / 3);
+        return { top: Math.round(top), bottom: Math.round(bottom) };
+    }
+
+    /** Fly to ``bb`` [w, s, e, n], centred in the part of the map not covered by
+     *  the controls. Supersedes any framing still waiting on a gazetteer load. */
+    frame(bb, maxZoom, opts = {}) {
+        this._cameraClaim += 1;
+        this.map.fitViewport(bb, maxZoom, { insets: this._clearInsets(), ...opts });
+    }
+
+    /** Go straight to a shared link's view. */
+    restoreView(center, zoom) {
+        this._cameraClaim += 1;
+        this.map.jumpTo({ center, zoom });
+    }
+
+    /** Whether ``lngLat`` can be seen: inside the map and the window, under none
+     *  of the controls, on the near side of the globe. */
+    inClearView([lng, lat]) {
+        const tr = this.map.transform;
+        if (tr && tr.isLocationOccluded && tr.isLocationOccluded({ lng, lat })) return false;
+        const c = this.map.getContainer(), m = c.getBoundingClientRect();
+        const p = this.map.project([lng, lat]);
+        const x = m.left + p.x, y = m.top + p.y;
+        const EDGE = 10;
+        const within = (b, pad) => x >= b.left - pad && x <= b.right + pad
+            && y >= b.top - pad && y <= b.bottom + pad;
+        const view = { left: Math.max(m.left, 0), top: Math.max(m.top, 0),
+            right: Math.min(m.right, window.innerWidth), bottom: Math.min(m.bottom, window.innerHeight) };
+        return within(view, -EDGE)
+            && ![...document.querySelectorAll('#floating_search > *'), ...c.querySelectorAll('.maplibregl-ctrl')]
+                .some((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && within(b, 0); });
+    }
+
+    /**
+     * Show a place the user has picked, moving the map no more than that takes:
+     * not at all when it is already in view at a zoom where it can be made out;
+     * otherwise across at the present zoom; and only from too far out, or when
+     * the place is too large for the view, to a zoom that fits it (place#407).
+     *
+     * @param {number[]} bb — the place's extent
+     * @param {number[]} point — [lng, lat] its popup opens at
+     * @param {number} [maxZoom] — closest zoom to fly in to
+     */
+    revealPlace(bb, point, maxZoom = 9) {
+        if (!this.map) return;
+        const READABLE_ZOOM = 8;     // the tiles stop clustering here
+        const READABLE_PX = 40;      // or the place is this large on screen
+        this._cameraClaim += 1;
+        if (this.map.isMoving()) this.map.stop();   // judge a view that is not in flight
+        const zoom = this.map.getZoom();
+        const legible = zoom >= READABLE_ZOOM
+            || fitZoom(bb, READABLE_PX, READABLE_PX, this._isGlobe) <= zoom;
+        if (!legible) { this.frame(bb, maxZoom); return; }
+        if (this.inClearView(point)) return;
+        this.frame(bb, zoom);
     }
 
     onViewportChange(callback) {
@@ -998,15 +1079,19 @@ class HeroMap {
      * any previously-shown dynamic gazetteer source, then loads (if needed)
      * and shows the requested tileset via ``map.loadGazetteerStyle``.
      *
-     * After the source is in place, fits the viewport to the tileset's
-     * declared ``bounds`` and picks the projection: Mercator if the bounds
+     * After the source is in place, frames the gazetteer's places (see
+     * ``gazetteerBounds``), no closer than a zoom that shows where in the
+     * world they are, and picks the projection: Mercator if the framed bounds
      * span more than 180° of longitude, globe otherwise (unless the user
-     * has previously disabled globe via the map's globe control).
+     * has previously disabled globe via the map's globe control). The framing
+     * is dropped if the camera is claimed for something else meanwhile.
      *
      * @param {string} id — tileset id (e.g. ``"tm"`` or ``"whg-892"``)
      */
     async showGazetteer(id) {
         if (!this.map || !id) return;
+        this._wantedGazetteer = id;
+        const claim = ++this._cameraClaim;
         this.hideBoundaries();
         if (this._currentGazetteer && this._currentGazetteer !== id) {
             if (this._gazetteerInteraction) this._gazetteerInteraction.detach();
@@ -1033,6 +1118,11 @@ class HeroMap {
             atlasNotice(`The map layer for this gazetteer (${id}) could not be loaded. Please try again shortly.`);
             return;
         }
+        // Another gazetteer was chosen while this one loaded: leave the map to it.
+        if (this._wantedGazetteer !== id) {
+            try { this.map.eraseSource(id); } catch (e) {}
+            return;
+        }
         this._currentGazetteer = id;
         this._addContextLayers();
         // Wire hover-cursor + click-popup on the gazetteer's shape layers.
@@ -1055,10 +1145,15 @@ class HeroMap {
         this._hasCoverage = vectorLayers.some(
             (vl) => vl && vl.fields && Object.prototype.hasOwnProperty.call(vl.fields, 'coverage'));
         this._updateCoverageHint();
-        if (tilejson && Array.isArray(tilejson.bounds) && tilejson.bounds.length === 4) {
-            this.applyProjectionForBounds(tilejson.bounds);
-            try { this.map.fitViewport(tilejson.bounds); } catch (e) {}
-        }
+        const bounds = await gazetteerBounds(tilejson);
+        if (!bounds || claim !== this._cameraClaim) return;
+        this.applyProjectionForBounds(bounds);
+        const zoom = this.sharedZoom ?? undefined;
+        this.sharedZoom = null;
+        // A tenth more on every side, so the edges of the data show their surroundings.
+        const [w, s, e, n] = bounds, dx = (e - w) / 10, dy = (n - s) / 10;
+        const box = [w - dx, Math.max(s - dy, -85), e + dx, Math.min(n + dy, 85)];
+        try { this.frame(box, GAZETTEER_MAX_ZOOM, { zoom }); } catch (err) {}
     }
 
     /**
@@ -1276,6 +1371,7 @@ class HeroMap {
     /** Tear down the currently-shown dynamic gazetteer, if any. */
     hideGazetteer() {
         if (!this.map) return;
+        this._wantedGazetteer = null;
         // Only when there is a tileset to take down: detaching also closes the
         // place popup, and showBoundaries calls this on every change of tier,
         // so a zoom would otherwise close whatever the user had open.

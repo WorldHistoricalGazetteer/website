@@ -614,7 +614,7 @@ const PlaceList = {
     // Open a hit's popup (with geometry) or detail modal (without), and record it
     // as the URL-shareable focused place. Shared by row clicks and deep links.
     // ``zoom`` (optional) restores a shared view's zoom, centred on the place;
-    // otherwise the map fits the place's geometry.
+    // otherwise the map moves only if the place cannot be seen where it is.
     _openHit(hit, zoom) {
         if (!hit || !hit.place_id) return;
         if (this.cfg.onPlaceFocused) this.cfg.onPlaceFocused(hit.place_id);
@@ -626,9 +626,9 @@ const PlaceList = {
                 ? [hit.repr_point[0], hit.repr_point[1]]
                 : (bb ? [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2] : null);
             if (zoom != null && lngLat) {
-                try { heroMap.map.jumpTo({ center: lngLat, zoom: zoom }); } catch (e) { /* */ }
+                try { heroMap.restoreView(lngLat, zoom); } catch (e) { /* */ }
             } else if (bb) {
-                try { heroMap.map.fitViewport(bb, 9); } catch (e) { /* */ }
+                try { heroMap.revealPlace(bb, lngLat); } catch (e) { /* */ }
             }
             if (lngLat) heroMap.openPlacePopup(hit.place_id, lngLat);
             else this.cfg.openPortal(hit.place_id);   // geometry present but unplottable

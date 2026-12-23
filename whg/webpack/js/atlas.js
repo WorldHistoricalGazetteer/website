@@ -996,7 +996,7 @@ Promise.all([
             namespace: detail.namespace || 'osm',
             place_id: detail.place_id || null,
             geometry: detail.geometry,
-        });
+        }, { fit: false });   // it was clicked, so it is already in view (place#407)
         upgradeRegionGeometry(regionId, detail.place_id);
     });
 
@@ -1522,7 +1522,8 @@ Promise.all([
             $el.removeAttr('data-map-clicked');
             scrollToResult($el);
         } else if (fc?.features?.length > index) {
-            heroMap.map.fitViewport(bbox(fc.features[index]), 6); // clamp: keep context
+            const bb = bbox(fc.features[index]);
+            heroMap.revealPlace(bb, [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2]);
         }
 
         $('#atlas_search_results .result').removeClass('selected');
@@ -1555,11 +1556,13 @@ Promise.all([
             const ds = /^(whg:\d+):/i.exec(wantPlace);
             wantGazetteer = ds ? ds[1] : wantPlace.slice(0, wantPlace.indexOf(':'));
         }
-        // Shared-view zoom: applied to the focused place, or (gazetteer-only) once
-        // the gazetteer's own bounds-fit has settled.
+        // Shared-view zoom: applied to the focused place, or used by the
+        // gazetteer's own framing (setting it on a timer instead cut that flight
+        // short wherever it had got to, off the gazetteer's centre: place#409).
         const zParam = params.get('z');
         if (zParam != null && !isNaN(parseFloat(zParam))) pendingZoom = parseFloat(zParam);
-        if (pendingZoom != null && !wantPlace) {
+        if (wantGazetteer && !wantPlace) heroMap.sharedZoom = pendingZoom;
+        else if (pendingZoom != null && !wantPlace) {
             setTimeout(() => {
                 if (heroMap.map && pendingZoom != null) {
                     try { heroMap.map.setZoom(pendingZoom); } catch (e) { /* */ }
@@ -1567,6 +1570,12 @@ Promise.all([
                 }
             }, 1400);
         }
+        // The gazetteer cannot be opened after all: the zoom applies as it stands.
+        const zoomWithoutGazetteer = () => {
+            if (heroMap.sharedZoom == null) return;
+            try { heroMap.map.setZoom(heroMap.sharedZoom); } catch (e) { /* */ }
+            heroMap.sharedZoom = null;
+        };
         if (params.get('panel') === 'gazetteers' || wantGazetteer) {
             const placesBtn = document.querySelector(
                 '.search-mode-toggle .btn[data-search-mode="toponyms"]'
@@ -1609,6 +1618,7 @@ Promise.all([
                                     cb.checked = true;
                                     cb.dispatchEvent(new Event('change', { bubbles: true }));
                                 }
+                                zoomWithoutGazetteer();
                                 if (wantPlace) PlaceList.focusPlace(wantPlace, pendingZoom);
                                 else atlasNotice(`${label} can't be browsed in Explore mode. It is selected as a search filter instead.`, { level: 'info' });
                             } else if (radio && radio.type === 'radio') {
@@ -1621,6 +1631,7 @@ Promise.all([
                             } else if (++tries < 20) {
                                 setTimeout(pick, 100);
                             } else {
+                                zoomWithoutGazetteer();
                                 if (wantPlace) PlaceList.focusPlace(wantPlace, pendingZoom);
                                 else atlasNotice(`The gazetteer "${wantGazetteer}" was not found in this registry.`, { level: 'info' });
                             }
@@ -2607,9 +2618,8 @@ async function fetchExactGeometry(placeId) {
  * Replace a selected region's tile-fragment geometry with the exact polygon,
  * once it arrives. No-op if the region was dismissed meanwhile. The overlay,
  * the search constraint and the gazetteer coverage filter all read
- * ``selectedRegions``, so one swap updates all three. The viewport is only
- * re-fitted when the exact extent reaches beyond what the fragments showed,
- * i.e. when the region really was truncated.
+ * ``selectedRegions``, so one swap updates all three. The map stays where the
+ * user clicked it, even if the region reaches beyond the view (place#407).
  */
 function upgradeRegionGeometry(regionId, placeId) {
     if (!placeId) return;
@@ -2619,15 +2629,11 @@ function upgradeRegionGeometry(regionId, placeId) {
         if (!data) return;
         const region = selectedRegions.find(r => r.id === regionId);
         if (!region || region.exact) return;
-        const before = region.geometry;
         region.geometry = data.geometry;
         region.place_id = region.place_id || placeId;
         region.exact = true;
         renderSelectionChips();   // also re-applies the coverage filter
         updateSelectionOverlay();
-        if (!bboxCovers(geometryBBox(before), geometryBBox(data.geometry))) {
-            heroMap.fitTo({ type: 'Feature', geometry: data.geometry, properties: {} });
-        }
         // A search already run against the fragments answered a different
         // question; re-ask it with the real constraint (as the temporal
         // re-query does), keeping the user's facet and θ choices.
@@ -2635,36 +2641,15 @@ function upgradeRegionGeometry(regionId, placeId) {
     });
 }
 
-/** [west, south, east, north] of a GeoJSON geometry, or null. */
-function geometryBBox(geometry) {
-    const turf = window.turf;
-    if (!geometry || !turf || !turf.bbox) return null;
-    try {
-        const bb = turf.bbox({ type: 'Feature', geometry, properties: {} });
-        return bb.every(Number.isFinite) ? bb : null;
-    } catch (e) {
-        return null;
-    }
-}
-
-/** Whether ``outer`` contains ``inner`` to within 1% of its own span. If
- *  either is unknown the answer is "no", so the caller re-fits. */
-function bboxCovers(outer, inner) {
-    if (!outer || !inner) return false;
-    const tol = 0.01 * Math.max(outer[2] - outer[0], outer[3] - outer[1], 1e-6);
-    return inner[0] >= outer[0] - tol && inner[1] >= outer[1] - tol
-        && inner[2] <= outer[2] + tol && inner[3] <= outer[3] + tol;
-}
-
 /* ── Region selections ── */
 
-function addRegionSelection(item) {
+function addRegionSelection(item, { fit = true } = {}) {
     if (selectedRegions.some(r => r.id === item.id)) return;
     selectedRegions.push(item);
 
     // Update overlay on map
     updateSelectionOverlay();
-    if (item.geometry) {
+    if (fit && item.geometry) {
         heroMap.fitTo({ type: 'Feature', geometry: item.geometry, properties: {} });
     }
 
@@ -2873,7 +2858,7 @@ function frameResults(fc, clusters) {
         const features = fc.features.filter(f => ids.has(f.properties.pid));
         if (features.length) box = bbox({ type: 'FeatureCollection', features });
     }
-    heroMap.map.fitViewport(box, 9); // numeric maxZoom; avoid street-level on a tight result set
+    heroMap.frame(box, 9); // numeric maxZoom; avoid street-level on a tight result set
 }
 
 // Cards with the same name close by sit together, directly under the largest of
@@ -3192,8 +3177,7 @@ function revealOnMap(bb) {
     try {
         const zoom = map.getZoom();
         const center = [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2];
-        const view = map.getBounds();
-        const inView = view.contains([bb[0], bb[1]]) && view.contains([bb[2], bb[3]]);
+        const inView = heroMap.inClearView([bb[0], bb[1]]) && heroMap.inClearView([bb[2], bb[3]]);
         if (zoom >= READABLE_ZOOM) {
             if (!inView) map.easeTo({ center, duration: 500 });
             return;
@@ -3798,7 +3782,7 @@ function renderToponymResults(data) {
 
     // Zoom to results
     if (results.length > 0) {
-        heroMap.map.fitViewport(bbox(featureCollection), 9); // numeric maxZoom
+        heroMap.frame(bbox(featureCollection), 9); // numeric maxZoom
     }
 }
 

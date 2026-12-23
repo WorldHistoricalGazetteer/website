@@ -3,6 +3,7 @@
 import Layerset from './layerset';
 import { setTooltipText } from './tooltipHygiene';
 import { attributionString } from './utilities';
+import { fitZoom } from './mapFraming.js';
 import languages, {getPreferredLanguage, setPreferredLanguage} from './languages.js';
 
 import MapboxDraw from "@mapbox/mapbox-gl-draw";
@@ -1208,7 +1209,14 @@ maplibregl.Map.prototype.reset = function (fly = true) {
   	return this;
 };
 
-maplibregl.Map.prototype.fitViewport = function (bbox, maxZoom) {
+/**
+ * Fly to ``bbox`` [w, s, e, n], no closer than ``maxZoom`` if given.
+ *
+ * ``opts.insets`` {top, bottom} (px): edges of the map covered by something, so
+ * the box is centred in what is left. ``opts.zoom``: go to this zoom instead of
+ * the fitted one.
+ */
+maplibregl.Map.prototype.fitViewport = function (bbox, maxZoom, opts = {}) {
 	// Validate bbox: must be an array of four finite numbers
 	if (
 		!Array.isArray(bbox) ||
@@ -1231,14 +1239,14 @@ maplibregl.Map.prototype.fitViewport = function (bbox, maxZoom) {
 
 	const padding = 30; // Apply equal padding on all sides within viewport
 
-	const bounds = [[bbox[0], bbox[1]], [bbox[2], bbox[3]]];
-	const sw = this.project(bounds[0]);
-	const ne = this.project(bounds[1]);
-	let zoom = Math.log2( // Returns Infinity for bbox(Point)
-		Math.min(
-			(mapControlsRect.width - 2 * padding) / (ne.x - sw.x),
-			(mapControlsRect.height- 2 * padding) / (sw.y - ne.y))
-		) + this.getZoom();
+	const { top = 0, bottom = 0 } = opts.insets || {};
+	const projection = this.getProjection && this.getProjection();
+	const globe = !!(projection && projection.type && projection.type !== 'mercator');
+	// From the box alone, not from map.project(): see fitZoom (place#409).
+	let zoom = opts.zoom ?? fitZoom(bbox, // Returns Infinity for bbox(Point)
+		mapControlsRect.width - 2 * padding,
+		mapControlsRect.height - top - bottom - 2 * padding,
+		globe);
 	zoom = isNaN(zoom) ? this.getMaxZoom() : Math.min(zoom, this.getMaxZoom());
 	zoom = Math.max(zoom, this.getMinZoom());
 	if (!isNaN(maxZoom)) zoom = Math.min(zoom, maxZoom); // Limit zoom if maxZoom parameter is passed
@@ -1258,6 +1266,7 @@ maplibregl.Map.prototype.fitViewport = function (bbox, maxZoom) {
 		],
 		zoom: zoom,
 		padding: viewportPadding,
+		offset: [0, (top - bottom) / 2],
 		duration: 1000,
 	});
 	
