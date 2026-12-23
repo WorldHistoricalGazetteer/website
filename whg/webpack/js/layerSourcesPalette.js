@@ -642,7 +642,8 @@ export default class LayerSourcesPalette {
      * A no-op while a region source is already active.
      */
     restoreRegionSource() {
-        if (this._activeSource === this._regionSource) return;
+        // An explored gazetteer may be the region source itself (PeriodO, say).
+        if (this._activeSource === this._regionSource && !heroMap._currentGazetteer) return;
         const radio = this._panel.querySelector(`.layer-source-radio[value="${this._regionSource}"]`);
         if (!radio) return;
         heroMap.hideGazetteer();       // showBoundaries does it too, but not when the level is Off

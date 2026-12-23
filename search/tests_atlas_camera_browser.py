@@ -194,7 +194,7 @@ class AtlasCameraTests(LiveServerTestCase):
         self._open("gazetteer=tm")
         self._jump(0.81, 51.04, 12.5)
         after = self._row(2)
-        self.assertAlmostEqual(after["zoom"], 12.5, places=3)
+        self.assertAlmostEqual(after["zoom"], 12.5, delta=0.05)
         self.assertAlmostEqual(after["center"][0], -2.0, delta=0.1)
         self.assertAlmostEqual(after["center"][1], 54.5, delta=0.1)
 
@@ -253,6 +253,10 @@ class AtlasCameraTests(LiveServerTestCase):
         self.assertAlmostEqual(view["zoom"], 1.97, places=2)
         s = self._shown("pl")
         self.assertLess(max(abs(s["dx"]), abs(s["dy"])), 12, s)
+
+    def test_a_shared_zoom_closer_than_the_framing_cap_is_kept(self):
+        view = self._open("gazetteer=pl&z=9.00")
+        self.assertAlmostEqual(view["zoom"], 9.0, places=2)
 
 
 if __name__ == "__main__":

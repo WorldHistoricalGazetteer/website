@@ -1003,14 +1003,6 @@ Promise.all([
             removeRegionSelection(regionId);
             return;
         }
-        // Zoomed in on a selected area, smaller areas come up under the pointer:
-        // clicking "it" again hit one of those and added it, instead of removing
-        // the area as the hint promises (place#408). Being inside the selection
-        // already, the smaller area would have added nothing.
-        if (detail.toggle && detail.overlayId && selectedRegions.some(r => r.id === detail.overlayId)) {
-            removeRegionSelection(detail.overlayId);
-            return;
-        }
         // The tile-fragment union is shown at once; the authoritative polygon
         // replaces it when /atlas/geometry/ answers (or never, if it cannot).
         addRegionSelection(item, { fit: false });   // it was clicked, so it is already in view (place#407)
@@ -2796,7 +2788,7 @@ function toggleAreaPopup(item, lngLat) {
         closeAreaPopup();
         if (action === 'remove') { removeRegionSelection(item.id); return; }
         if (action === 'only') selectedRegions = [];
-        addRegionSelection(item);
+        addRegionSelection(item, { fit: false });   // clicked on the map (place#407)
         upgradeRegionGeometry(item.id, item.place_id);
         if (gatewayData) initiateToponymSearch({ preserveFacets: true });
     }));

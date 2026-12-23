@@ -407,12 +407,6 @@ class HeroMap {
             .some(f => f.source === 'places' || f.source === SUGGESTION_SOURCE);
     }
 
-    /** The id of the selected area whose highlight is under the point, or null. */
-    _overlayIdAt(point) {
-        if (!this.map.getLayer(OVERLAY_FILL)) return null;
-        return this.map.queryRenderedFeatures(point, { layers: [OVERLAY_FILL] })[0]?.properties?.id || null;
-    }
-
     // ── Suggestion markers ──
 
     _addSuggestionLayers() {
@@ -796,11 +790,11 @@ class HeroMap {
             seen.add(key);
         }
         this._emitBoundarySelection(feature, sourceId, {
-            toggle: true, lngLat: e.lngLat, overlayId: this._overlayIdAt(e.point),
+            toggle: true, lngLat: e.lngLat,
         });
     }
 
-    _emitBoundarySelection(feature, sourceId, { toggle = false, lngLat = null, overlayId = null } = {}) {
+    _emitBoundarySelection(feature, sourceId, { toggle = false, lngLat = null } = {}) {
         const props = feature.properties || {};
 
         this.clearBoundarySelection();
@@ -834,7 +828,6 @@ class HeroMap {
                 geometry,
                 toggle,
                 lngLat,
-                overlayId,   // the selected area this click fell inside, if any
             },
         }));
     }
@@ -1189,7 +1182,8 @@ class HeroMap {
         // A tenth more on every side, so the edges of the data show their surroundings.
         const [w, s, e, n] = bounds, dx = (e - w) / 10, dy = (n - s) / 10;
         const box = [w - dx, Math.max(s - dy, -85), e + dx, Math.min(n + dy, 85)];
-        try { this.frame(box, GAZETTEER_MAX_ZOOM, { zoom }); } catch (err) {}
+        // A shared link's own zoom is not capped: the cap is for a first framing.
+        try { this.frame(box, zoom === undefined ? GAZETTEER_MAX_ZOOM : undefined, { zoom }); } catch (err) {}
     }
 
     /**
