@@ -26,7 +26,8 @@ from unittest.mock import patch
 
 import requests
 from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.template.loader import render_to_string
+from django.test import SimpleTestCase, TestCase, override_settings
 
 GATEWAY = "http://gateway.invalid"
 POST = "api.crc_client.requests.post"
@@ -299,3 +300,24 @@ class SearchFailureTests(AtlasTestBase):
             resp = self.search()
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["namespaces_excluded"], ["gb"])
+
+
+class GazetteerRowSourceTests(SimpleTestCase):
+    """place#410: atlas.js states a selected area's boundary source from these
+    attributes of the gazetteer's row; a row without them must not claim any."""
+
+    def row(self, **extra):
+        g = dict({"id": "osm", "name": "OpenStreetMap", "namespace": "osm", "dom_id": "ref-osm",
+                  "gaz_group": "reference", "download": {"enabled": False, "tip": ""}}, **extra)
+        return render_to_string("search/_gaz_entry.html", {"g": g})
+
+    def test_source_and_rights_are_on_the_row(self):
+        html = self.row(source_url="https://www.openstreetmap.org/", rights_holder='A "quoted" holder')
+        self.assertIn('data-source-url="https://www.openstreetmap.org/"', html)
+        self.assertIn('data-rights-holder="A &quot;quoted&quot; holder"', html)
+
+    def test_absent_when_not_recorded(self):
+        html = self.row()
+        self.assertIn('data-namespace="osm"', html)      # the row did render
+        self.assertNotIn("data-source-url", html)
+        self.assertNotIn("data-rights-holder", html)

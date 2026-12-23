@@ -38,6 +38,11 @@ browser context so no check inherits state from another:
                  control), the click emits boundary-click for it, the region
                  becomes a chip and an overlay, and /atlas/geometry/ is asked
                  for its place_id (403 anonymously; the swap needs `beta`).
+  area_info      place#408/#410: in Places mode a click on France opens a popup
+                 naming the area and its boundary source with a licence badge;
+                 the same click again closes it; "Search inside this area" makes
+                 it a chip whose boundary source is stated. Then, after a
+                 gazetteer has been explored, Areas mode shows regions again.
   heat_gn        place#326: the GeoNames heat layer over central Europe at z5,
                  isolated (every other layer hidden, opacity 1) and read back
                  from the canvas: it must draw (>= 20% of pixels), must not be
@@ -717,6 +722,72 @@ def scenario_boundary_click(browser, R, opts, url_for):
         ctx.close()
 
 
+AREA_INFO_JS = """() => {
+    const one = (root, s) => { const e = root && root.querySelector(s); return e ? e.textContent.trim() : ''; };
+    const pop = document.querySelector('.whg-area-popup'), line = document.querySelector('#selection_chips .area-source-line');
+    return {
+        popup: !!pop, title: one(pop, '.area-popup-title'),
+        source: one(pop, '.area-source-name'), licence: one(pop, '.whg-licence-code'),
+        chips: document.querySelectorAll('.filter-chip[data-region-id]').length,
+        chipSource: one(line, '.area-source-name'), chipLicence: one(line, '.whg-licence-code'),
+    };
+}"""
+
+
+def scenario_area_info(browser, R, opts, url_for):
+    S = "area_info"
+    ctx = new_context(browser, opts, viewport={"width": 1400, "height": 900})
+    state = {}
+    page, status = open_page(ctx, url_for("/atlas/?panel=gazetteers&gmode=filter"), state)
+    try:
+        booted = check_boot(R, S, page, status, opts)
+        t = CLICK_TARGET
+        prep = None
+        if booted:
+            page.wait_for_timeout(500)   # the panel deep link acts 50 ms after boot
+            page.evaluate("""(t) => new Promise(res => { const m = window.heroMapInstance;
+                m.once('idle', () => res(true)); m.jumpTo({center: t.lnglat, zoom: t.zoom});
+                setTimeout(() => res(false), 30000); })""", t)
+            bounded_wait(page, "window.heroMapInstance.areTilesLoaded()", opts.settle_timeout)
+            page.wait_for_timeout(1500)
+            prep = page.evaluate(CLICK_PREP_JS, t)
+        name = ((prep or {}).get("under") or {}).get("name")
+        R.add(S, "feature_under_cursor", bool(name), f"under {t['lnglat']}: {name}")
+
+        def click():
+            if name:
+                page.mouse.click(prep["x"], prep["y"])
+                page.wait_for_timeout(800)
+            return page.evaluate(AREA_INFO_JS)
+
+        a = click()
+        R.add(S, "popup_names_area_and_source", bool(name) and a["title"] == name and bool(a["source"]) and bool(a["licence"]), str(a))
+        b = click()
+        R.add(S, "second_click_closes", a["popup"] and not b["popup"] and b["chips"] == 0, str(b))
+        c = click()
+        if c["popup"]:
+            page.click('[data-area-action="only"]')
+            page.wait_for_timeout(500)
+            c = page.evaluate(AREA_INFO_JS)
+        R.add(S, "chip_states_source", c["chips"] == 1 and bool(c["chipSource"]) and bool(c["chipLicence"]), str(c))
+
+        layer = "() => { const m = window.heroMapInstance; return !!m && !!m.getLayer('osm-fill') && m.getLayoutProperty('osm-fill', 'visibility') !== 'none'; }"
+        hidden = shown = False
+        if booted:
+            page.click('#gazetteers_offcanvas [data-gazetteer-mode="explore"]')
+            page.check('#gazetteers_offcanvas .authority-cb[value="pl"]')
+            page.wait_for_timeout(4000)
+            hidden = not page.evaluate(layer)
+            page.click('.search-mode-toggle [data-search-mode="areas"]')
+            page.wait_for_timeout(1500)
+            shown = page.evaluate(layer)
+        R.add(S, "regions_return_after_explore", hidden and shown, f"hidden while exploring {hidden}, shown in Areas {shown}")
+        R.add(S, "no_page_errors", booted and not state["pageerrors"], f"page errors {state['pageerrors'][:2] or 'none'}")
+        snapshot(page, opts, S)
+    finally:
+        ctx.close()
+
+
 MOBILE_JS = """() => {
     const vis = [...document.querySelectorAll('button, input, select, a.btn')].filter(e => e.offsetParent && e.getBoundingClientRect().width > 0);
     const off = vis.filter(e => { const r = e.getBoundingClientRect(); return r.right > innerWidth + 1 || r.left < -1; });
@@ -925,6 +996,7 @@ def main():
         ("deeplink_osm", lambda b, R: scenario_deeplink(b, R, opts, url_for, "osm", "OpenStreetMap", False, False)),
         ("boundary_tier", lambda b, R: scenario_boundary_tier(b, R, opts, url_for)),
         ("boundary_click", lambda b, R: scenario_boundary_click(b, R, opts, url_for)),
+        ("area_info", lambda b, R: scenario_area_info(b, R, opts, url_for)),
         ("heat_gn", lambda b, R: scenario_heat(b, R, opts, url_for)),
         ("mobile_375", lambda b, R: scenario_mobile(b, R, opts, url_for, 375, 812)),
         ("mobile_768", lambda b, R: scenario_mobile(b, R, opts, url_for, 768, 1024)),
@@ -959,7 +1031,7 @@ def main():
     n = len(rows)
     if prove:
         allowed = {"plain.http_200", "deeplink_gn.http_200", "deeplink_osm.http_200",
-                   "boundary_tier.http_200", "boundary_tier_z10.http_200", "boundary_click.http_200", "heat_gn.http_200",
+                   "boundary_tier.http_200", "boundary_tier_z10.http_200", "boundary_click.http_200", "area_info.http_200", "heat_gn.http_200",
                    "mobile_375.http_200", "mobile_768.http_200", "places_typing.http_200", "first_visit.http_200",
                    "first_visit_link.http_200"} if prove == "home" else set()
         could_not_fail = [r["check"] for r in rows if r["ok"] and r["check"] not in allowed]

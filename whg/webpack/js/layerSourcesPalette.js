@@ -65,6 +65,18 @@ function tierLevelRange(tier) {
 }
 
 /**
+ * What kind of area a boundary feature is, for display: "District / county
+ * (admin level 6)" for an OSM/OHM admin level, "civil parish" for a tag value,
+ * '' when the tile says nothing.
+ */
+export function describeBoundary(boundary) {
+    const value = String(boundary ?? '').trim();
+    const tier = SELECTABLE_TIERS.find(t => t.levels.includes(value));
+    if (tier) return `${tier.label} (admin level ${value})`;
+    return value.replace(/[_:-]+/g, ' ');
+}
+
+/**
  * The text of a tier's ``<option>``. A tier that *Auto by zoom* chose is
  * prefixed "Auto: " so the closed select never reads as a choice the user
  * made (place#317): the tier is picked from the opening zoom before anyone
@@ -108,6 +120,9 @@ export default class LayerSourcesPalette {
         const enabledSource = this._sources.find(s => s.enabled);
         this._activeSource = enabledSource ? enabledSource.id : (this._sources[0]?.id || 'osm');
         this._activeSources = [this._activeSource];
+        // The region source last on show, to return to after exploring a gazetteer.
+        this._regionSource = this._activeSource;
+        this._regionTier = null;
 
         // Namespace is inferred from the selected source
         this._currentNamespace = this._inferNamespace(this._activeSource);
@@ -147,6 +162,15 @@ export default class LayerSourcesPalette {
                     </div>
                 </div>`;
         });
+
+        // Untiered sources have no boundary-level section to explain them.
+        html += `
+            <p id="untiered_source_help" class="layer-panel-help-text"
+               style="${TIERED_SOURCES.has(this._activeSource) ? 'display:none' : ''}">
+                Click an area on the map to select it, zooming in first if only a
+                shaded coverage area is shown. Name search isn't available for
+                this source yet (planned).
+            </p>`;
 
         // ── Boundary level section (hidden by default, shown for OSM/OHM) ──
         html += `
@@ -192,6 +216,7 @@ export default class LayerSourcesPalette {
             radio.addEventListener('change', () => {
                 if (!radio.checked) return;
                 this._activeSource = radio.value;
+                this._regionSource = radio.value;
                 this._activeSources = [this._activeSource];
                 this._currentNamespace = this._inferNamespace(this._activeSource);
 
@@ -200,6 +225,8 @@ export default class LayerSourcesPalette {
                 if (boundarySection) {
                     boundarySection.style.display = isTiered ? '' : 'none';
                 }
+                const untieredHelp = this._panel.querySelector('#untiered_source_help');
+                if (untieredHelp) untieredHelp.style.display = isTiered ? 'none' : '';
 
                 if (isTiered) {
                     // Apply the boundary tier filter — auto-pick by zoom if auto
@@ -575,8 +602,10 @@ export default class LayerSourcesPalette {
      * its bounds. (Previously any radio-backed id short-circuited to
      * ``showBoundaries``, so clio/nl/po never rendered as gazetteers — the map
      * neither zoomed nor changed and the prior gazetteer's markers persisted.)
+     *
+     * ``opts.fit: false`` draws a gazetteer without moving the camera.
      */
-    setActiveSource(id) {
+    setActiveSource(id, opts = {}) {
         if (!id) return;
         const radio = this._panel.querySelector(`.layer-source-radio[value="${id}"]`);
         if (radio && TIERED_SOURCES.has(id)) {
@@ -589,6 +618,9 @@ export default class LayerSourcesPalette {
         this._panel.querySelectorAll('.layer-source-radio').forEach(r => { r.checked = false; });
         const boundarySection = this._panel.querySelector('#boundary_level_section');
         if (boundarySection) boundarySection.style.display = 'none';
+        const untieredHelp = this._panel.querySelector('#untiered_source_help');
+        if (untieredHelp) untieredHelp.style.display = 'none';
+        if (this._activeSource === this._regionSource) this._regionTier = this._currentTier;
         this._activeSource = id;
         this._activeSources = [id];
         this._currentNamespace = id;
@@ -599,8 +631,30 @@ export default class LayerSourcesPalette {
         this._syncSelect();
         // Tileset isn't in the base style — load it on demand via the generic
         // gazetteer-style loader.
-        heroMap.showGazetteer(tileSourceFor(id));
+        heroMap.showGazetteer(tileSourceFor(id), opts);
         this._onSourcesChange();
+    }
+
+    /**
+     * Take down an explored gazetteer and put back the region source it
+     * replaced. Without this, Areas mode after an Explore had no regions to
+     * click and refused name searches on the gazetteer's behalf (place#408).
+     * A no-op while a region source is already active.
+     */
+    restoreRegionSource() {
+        if (this._activeSource === this._regionSource) return;
+        const radio = this._panel.querySelector(`.layer-source-radio[value="${this._regionSource}"]`);
+        if (!radio) return;
+        heroMap.hideGazetteer();       // showBoundaries does it too, but not when the level is Off
+        this._currentTier = this._regionTier;
+        radio.checked = true;
+        radio.dispatchEvent(new Event('change'));
+    }
+
+    /** The name the panel shows for a source, or the bare id. */
+    getSourceLabel(id) {
+        const source = this._sources.find(s => s.id === id);
+        return (source && source.label) || id;
     }
 
     /** Check if a given source is active. */

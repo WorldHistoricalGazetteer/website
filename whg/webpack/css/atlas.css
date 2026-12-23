@@ -500,6 +500,47 @@ body.atlas-tooltips-off .tooltip:not(.tt-advisory) { display: none !important; }
     line-height: 1;
 }
 
+#selection_chips .filter-chip-source { color: #5d6d7e; font-size: 0.6rem; }
+#selection_chips .filter-chip-clear {
+    border: 1px solid #e74c3c;
+    border-radius: 16px;
+    padding: 2px 10px;
+    background: rgba(255, 255, 255, 0.92);
+    color: #b03a2e;
+    font-size: 0.75rem;
+    line-height: 1.4;
+}
+/* Where the selected boundaries come from (place#410). */
+#selection_chips .area-source-line {
+    flex-basis: 100%;
+    width: fit-content;
+    max-width: fit-content;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.92);
+    color: #495057;
+    font-size: 0.75rem;
+}
+.area-source-name { font-weight: 600; }
+.area-source-rights { color: #5d6d7e; }
+.area-source .whg-licence-badge {
+    display: inline-flex; align-items: center; padding: 0 6px; border-radius: 10px;
+    font-size: 0.65rem; font-weight: 600; line-height: 1.5; text-decoration: none; white-space: nowrap;
+}
+.area-source .whg-licence-badge.lic-open        { background: #d5f5e3; color: #1e6b3a; }
+.area-source .whg-licence-badge.lic-attribution { background: #fdebd0; color: #7e5109; }
+.area-source .whg-licence-badge.lic-restrictive { background: #fadbd8; color: #922b21; }
+.area-source .whg-licence-badge.lic-unknown     { background: #eaecee; color: #5d6d7e; }
+
+/* What a clicked area is, in Places mode (place#408). */
+.area-popup { font-size: 0.8rem; color: #2c3e50; padding-right: 10px; }
+.area-popup-title { font-size: 0.95rem; font-weight: 600; }
+.area-popup-about { color: #5d6d7e; }
+.area-popup-source { margin-top: 6px; }
+.area-popup-record { display: block; }
+.area-popup-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.area-popup-note { flex-basis: 100%; margin: 0; }
+
 /* ═══════════════════════════════════════════════════════════════════
    Custom temporal range control (below search bar)
    ═══════════════════════════════════════════════════════════════════ */

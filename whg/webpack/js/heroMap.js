@@ -205,7 +205,7 @@ class HeroMap {
         this._spinRAF = null;
         this._spinStopped = false;
         this._layersBySource = {};
-        this._fillBySource = {};
+        this._fillsBySource = {};   // osm_misc has several fills, the others one
         this._boundaryLayerIds = [];
         this._originalFilters = {};
         this._originalZoomRanges = {};
@@ -385,10 +385,32 @@ class HeroMap {
         // Where a boundary is under the pointer, its own click handler decides.
         this.map.on('click', OVERLAY_FILL, (e) => {
             const id = e.features?.[0]?.properties?.id;
-            const fills = Object.values(this._fillBySource || {}).filter(l => this.map.getLayer(l));
+            const fills = Object.values(this._fillsBySource).flat().filter(l => this.map.getLayer(l));
             if (!id || (fills.length && this.map.queryRenderedFeatures(e.point, { layers: fills }).length)) return;
-            document.dispatchEvent(new CustomEvent('area-highlight-click', { detail: { id } }));
+            if (this._markerAt(e.point)) return;
+            document.dispatchEvent(new CustomEvent('area-highlight-click', { detail: { id, lngLat: e.lngLat } }));
         });
+        // A click that misses every region deselects (place#408). Only while
+        // regions are on show and drawn: otherwise there was nothing to miss.
+        this.map.on('click', (e) => {
+            if (!this._boundaryOpts || !this.map.areTilesLoaded()) return;
+            const layers = [...Object.values(this._fillsBySource).flat(), OVERLAY_FILL].filter(l => this.map.getLayer(l));
+            if (this.map.queryRenderedFeatures(e.point, { layers }).length || this._markerAt(e.point)) return;
+            document.dispatchEvent(new CustomEvent('region-miss-click'));
+        });
+    }
+
+    /** Whether a search-result or suggestion marker is under the point: a click
+     *  there is for the marker, not for the region beneath it. */
+    _markerAt(point) {
+        return this.map.queryRenderedFeatures(point)
+            .some(f => f.source === 'places' || f.source === SUGGESTION_SOURCE);
+    }
+
+    /** The id of the selected area whose highlight is under the point, or null. */
+    _overlayIdAt(point) {
+        if (!this.map.getLayer(OVERLAY_FILL)) return null;
+        return this.map.queryRenderedFeatures(point, { layers: [OVERLAY_FILL] })[0]?.properties?.id || null;
     }
 
     // ── Suggestion markers ──
@@ -650,14 +672,12 @@ class HeroMap {
         if (!style || !style.layers) return;
 
         this._layersBySource = {};
-        this._fillBySource = {};
+        this._fillsBySource = {};
         for (const l of style.layers) {
             const sl = l['source-layer'];
             if (!BOUNDARY_SOURCE_LAYERS.includes(sl)) continue;
             (this._layersBySource[sl] ||= []).push(l.id);
-            if (l.type === 'fill' && !this._fillBySource[sl]) {
-                this._fillBySource[sl] = l.id;
-            }
+            if (l.type === 'fill') (this._fillsBySource[sl] ||= []).push(l.id);
         }
         this._boundaryLayerIds = Object.values(this._layersBySource).flat();
 
@@ -684,10 +704,10 @@ class HeroMap {
         this._hoverTooltip.style.display = 'none';
         document.body.appendChild(this._hoverTooltip);
 
-        for (const [sourceId, fillId] of Object.entries(this._fillBySource)) {
-            this.map.on('mousemove', fillId, (e) => this._onBoundaryMousemove(e, sourceId));
-            this.map.on('mouseleave', fillId, () => this._onBoundaryMouseleave(sourceId));
-            this.map.on('click', fillId, (e) => this._onBoundaryClick(e, sourceId));
+        for (const [sourceId, fillIds] of Object.entries(this._fillsBySource)) {
+            this.map.on('mousemove', fillIds, (e) => this._onBoundaryMousemove(e, sourceId));
+            this.map.on('mouseleave', fillIds, () => this._onBoundaryMouseleave(sourceId));
+            this.map.on('click', fillIds, (e) => this._onBoundaryClick(e, sourceId));
         }
     }
 
@@ -761,17 +781,26 @@ class HeroMap {
         if (!e.features || e.features.length === 0) return;
         // A click toggles an area, so it must be handled once however many
         // listeners hear it (they are re-bound when the layers are rebuilt).
-        const feature = e.features[0];
+        if (this._markerAt(e.point)) return;
+        // Some sources (PeriodO, Cliopatria) draw one dissolved coverage
+        // footprint at low zoom; it is not an area and has no name or id.
+        const feature = e.features.find(f => !f.properties?.coverage);
+        if (!feature) {
+            document.dispatchEvent(new CustomEvent('boundary-coverage-click', { detail: { source: sourceId } }));
+            return;
+        }
         const key = `${sourceId}:${feature.id ?? feature.properties?.place_id}`;
         const seen = e.originalEvent && (e.originalEvent.whgBoundaries ||= new Set());
         if (seen) {
             if (seen.has(key)) return;
             seen.add(key);
         }
-        this._emitBoundarySelection(feature, sourceId, { toggle: true });
+        this._emitBoundarySelection(feature, sourceId, {
+            toggle: true, lngLat: e.lngLat, overlayId: this._overlayIdAt(e.point),
+        });
     }
 
-    _emitBoundarySelection(feature, sourceId, { toggle = false } = {}) {
+    _emitBoundarySelection(feature, sourceId, { toggle = false, lngLat = null, overlayId = null } = {}) {
         const props = feature.properties || {};
 
         this.clearBoundarySelection();
@@ -800,8 +829,12 @@ class HeroMap {
                 name: props.name || '',
                 boundary: props.boundary,
                 namespace: props.namespace || sourceId.split('_')[0],
+                start: props.start,
+                end: props.end,
                 geometry,
                 toggle,
+                lngLat,
+                overlayId,   // the selected area this click fell inside, if any
             },
         }));
     }
@@ -873,7 +906,7 @@ class HeroMap {
             ? ['match', ['get', 'boundary'], boundaryValues, true, false]
             : null;
 
-        const fillId = this._fillBySource[source];
+        const fillIds = this._fillsBySource[source] || [];
         for (const layerId of this._layersBySource[source]) {
             const original = this._originalFilters[layerId];
             const overlaps = filtersIntersect(original, boundaryValues);
@@ -892,7 +925,7 @@ class HeroMap {
                 // helper keeps this identical to the dynamic gazetteer layers,
                 // which reach it via registerTemporalLayer (place#234).
                 const clause = this._temporalClause();
-                if (layerId === fillId && valueFilter) {
+                if (fillIds.includes(layerId) && valueFilter) {
                     this.map.setFilter(layerId, withTemporalClause(valueFilter, clause));
                 } else {
                     this.map.setFilter(layerId, withTemporalClause(original || null, clause));
@@ -902,7 +935,7 @@ class HeroMap {
             } catch (e) {}
         }
 
-        if (fillId) {
+        for (const fillId of fillIds) {
             try {
                 this.map.setPaintProperty(fillId, 'fill-color', [
                     'case',
@@ -996,7 +1029,7 @@ class HeroMap {
                 this.map.setLayoutProperty(layerId, 'visibility', 'none');
             } catch (e) {}
         }
-        for (const fillId of Object.values(this._fillBySource)) {
+        for (const fillId of Object.values(this._fillsBySource).flat()) {
             try {
                 this.map.setPaintProperty(fillId, 'fill-color', 'rgba(0, 0, 0, 0)');
                 this.map.setPaintProperty(fillId, 'fill-outline-color', 'rgba(0, 0, 0, 0)');
@@ -1087,11 +1120,13 @@ class HeroMap {
      * is dropped if the camera is claimed for something else meanwhile.
      *
      * @param {string} id — tileset id (e.g. ``"tm"`` or ``"whg-892"``)
+     * @param {Object} [opts]
+     * @param {boolean} [opts.fit=true] — false leaves the camera where it is
      */
-    async showGazetteer(id) {
+    async showGazetteer(id, { fit = true } = {}) {
         if (!this.map || !id) return;
         this._wantedGazetteer = id;
-        const claim = ++this._cameraClaim;
+        const claim = fit ? ++this._cameraClaim : this._cameraClaim;
         this.hideBoundaries();
         if (this._currentGazetteer && this._currentGazetteer !== id) {
             if (this._gazetteerInteraction) this._gazetteerInteraction.detach();
@@ -1145,6 +1180,7 @@ class HeroMap {
         this._hasCoverage = vectorLayers.some(
             (vl) => vl && vl.fields && Object.prototype.hasOwnProperty.call(vl.fields, 'coverage'));
         this._updateCoverageHint();
+        if (!fit) return;
         const bounds = await gazetteerBounds(tilejson);
         if (!bounds || claim !== this._cameraClaim) return;
         this.applyProjectionForBounds(bounds);

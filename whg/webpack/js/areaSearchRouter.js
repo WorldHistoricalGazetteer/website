@@ -24,7 +24,6 @@ import { classifyStatus, failureText, failureHtml } from './atlasNotice.js';
 
 // Registry ids with a name-search backend.
 const NAME_SEARCH_SOURCES = ['osm', 'ohm'];
-const SOURCE_LABELS = { po: 'PeriodO', clio: 'Cliopatria', nl: 'Native Land', osm_misc: 'OSM (other areas)' };
 
 export default class AreaSearchRouter {
     /**
@@ -62,7 +61,7 @@ export default class AreaSearchRouter {
             results.push({
                 _stub: true,
                 label: "Name search isn't available for this source yet (planned)",
-                sublabel: unsupported.map(s => SOURCE_LABELS[s] || s).join(', ')
+                sublabel: unsupported.map(s => this._palette.getSourceLabel(s)).join(', ')
                     + ' — pick areas on the map instead',
             });
         }

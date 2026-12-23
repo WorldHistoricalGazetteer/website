@@ -14,6 +14,8 @@ data-gaz-group for the root group-pill filter.
      {% if g.namespace %}data-namespace="{{ g.namespace }}"{% endif %}
      data-no-explore="{% if g.no_explore %}1{% else %}0{% endif %}"
      data-redistributable="{% if g.redistributable is False %}0{% else %}1{% endif %}"
+     {% if g.source_url %}data-source-url="{{ g.source_url }}"{% endif %}
+     {% if g.rights_holder %}data-rights-holder="{{ g.rights_holder }}"{% endif %}
      data-gazetteer-type="{{ g.gazetteer_type|default:'standard' }}">
     <div class="gaz-entry-row">
         <label class="form-check gaz-check mb-0"

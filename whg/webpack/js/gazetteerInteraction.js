@@ -204,6 +204,13 @@ function relatedPlaceUrl(relatedId) {
     return `/entity/place:${encodeURIComponent(relatedId)}`;
 }
 
+/** The record's own page at its source (e.g. its OpenStreetMap relation), or ''
+ *  when the source has no per-record page we know of. */
+export function sourceRecordUrl(placeId) {
+    const url = relatedPlaceUrl(placeId);
+    return /^https?:/i.test(url) ? url : '';
+}
+
 // Some authorities set ``boundary`` to a gazetteer-source marker rather
 // than an admin-level code (e.g. ``"indexvillaris"`` on iv: places).
 // Those are not useful to surface as a chip — drop them at render time.

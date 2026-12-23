@@ -13,7 +13,7 @@ import CountryParents from './countryParents';
 import TypeTreeWidget from './typeTreeWidget';
 import filterState from './filterState';
 import heroMap, { isDebugEnabled } from './heroMap';
-import LayerSourcesPalette from './layerSourcesPalette';
+import LayerSourcesPalette, { describeBoundary } from './layerSourcesPalette';
 import AreaSearchRouter from './areaSearchRouter';
 import { startAtlasTour, hasSeenAtlasTour } from './atlasTour.js';
 import { polygonToCells, latLngToCell, cellToParent } from 'h3-js';
@@ -22,7 +22,7 @@ import { ATLAS_DEFAULT_THETA, ATLAS_DEFAULT_MATCH_MODE, ATLAS_DEFAULT_CLUSTERING
 import { encodeRecipeToken, decodeRecipeToken, recipePid, retrievalFromSearchBody, RecipeError } from './locus_recipe.js';
 import PlaceList from './atlasPlaceList.js';
 import { initPeriodPicker } from './atlasPeriod.js';
-import { setWebTemplates, renderAttestControl, isBetaUser, canUseAtlas, LOCUS_PAGE_URL, LOCUS_TOKEN_PARAM, renderLocationProvenance } from './gazetteerInteraction.js';
+import { setWebTemplates, renderAttestControl, isBetaUser, canUseAtlas, LOCUS_PAGE_URL, LOCUS_TOKEN_PARAM, renderLocationProvenance, sourceRecordUrl } from './gazetteerInteraction.js';
 import { idbGet, idbPut, loadAatVocab, aatVocabLoadError } from './aatVocab.js';
 import { variantLabels } from './toponyms.js';
 import { setTooltipText } from './tooltipHygiene';
@@ -978,33 +978,66 @@ Promise.all([
 
     // ── Wire boundary click events ──
     document.addEventListener('boundary-click', (e) => {
-        if (searchMode !== 'areas') return;
         const detail = e.detail;
         if (!detail || !detail.geometry) return;
         const regionId = `boundary:${detail.namespace || 'osm'}:${detail.id || detail.name}`;
+        const item = {
+            id: regionId,
+            label: detail.name || 'Unnamed',
+            namespace: detail.namespace || 'osm',
+            place_id: detail.place_id || null,
+            boundary: detail.boundary,
+            start: detail.start,
+            end: detail.end,
+            geometry: detail.geometry,
+        };
+        // Places mode: say what was clicked and offer to use it (place#408). It
+        // used to be highlighted and nothing more.
+        if (searchMode !== 'areas') {
+            if (detail.lngLat) toggleAreaPopup(item, detail.lngLat);
+            return;
+        }
         // A second click on a selected area removes it (place#390). Picking one
         // already selected from the name search leaves it selected.
         if (detail.toggle && selectedRegions.some(r => r.id === regionId)) {
             removeRegionSelection(regionId);
             return;
         }
+        // Zoomed in on a selected area, smaller areas come up under the pointer:
+        // clicking "it" again hit one of those and added it, instead of removing
+        // the area as the hint promises (place#408). Being inside the selection
+        // already, the smaller area would have added nothing.
+        if (detail.toggle && detail.overlayId && selectedRegions.some(r => r.id === detail.overlayId)) {
+            removeRegionSelection(detail.overlayId);
+            return;
+        }
         // The tile-fragment union is shown at once; the authoritative polygon
         // replaces it when /atlas/geometry/ answers (or never, if it cannot).
-        addRegionSelection({
-            id: regionId,
-            label: detail.name || 'Unnamed',
-            namespace: detail.namespace || 'osm',
-            place_id: detail.place_id || null,
-            geometry: detail.geometry,
-        }, { fit: false });   // it was clicked, so it is already in view (place#407)
+        addRegionSelection(item, { fit: false });   // it was clicked, so it is already in view (place#407)
         upgradeRegionGeometry(regionId, detail.place_id);
     });
 
     // The highlight of a selected area, where no boundary lies under it (place#390).
     document.addEventListener('area-highlight-click', (e) => {
         const id = e.detail && e.detail.id;
-        if (searchMode === 'areas' && selectedRegions.some(r => r.id === id)) removeRegionSelection(id);
+        const region = selectedRegions.find(r => r.id === id);
+        if (!region) return;
+        if (searchMode === 'areas') removeRegionSelection(id);
+        else toggleAreaPopup(region, e.detail.lngLat);
     });
+
+    // A click on no area at all deselects. Several areas are a deliberate
+    // selection, so a stray click does not discard them: "Clear all areas" does.
+    document.addEventListener('region-miss-click', () => {
+        if (searchMode !== 'areas') closeAreaPopup();
+        else if (selectedRegions.length === 1) removeRegionSelection(selectedRegions[0].id);
+    });
+
+    // A low-zoom coverage footprint is not an area that can be selected.
+    document.addEventListener('boundary-coverage-click', (e) => {
+        showCopyToast(`Zoom in to see and select individual ${layerPalette.getSourceLabel(e.detail.source)} areas.`);
+    });
+    document.addEventListener('whg:place-shown', closeAreaPopup);   // one popup at a time
 
     // ── Search mode toggle ──
     document.querySelectorAll('.search-mode-toggle .btn').forEach(btn => {
@@ -1819,6 +1852,7 @@ function runPlacesSearchFor(text) {
 
 function switchSearchMode(mode) {
     searchMode = mode;
+    closeAreaPopup();
     renderSelectionChips();   // the area hint belongs to Areas mode only
     // Mode tint on the floating search bar (Areas = indigo, Places = burgundy).
     const fs = document.getElementById('floating_search');
@@ -1838,24 +1872,41 @@ function switchSearchMode(mode) {
         heroMap.clearResultFeatures();
 
         heroMap.ensureContextStyle();
+        showRegionLayer();   // an explored gazetteer gives way to the regions
         setAtlasMapMode('areas');   // apply the basemap remembered for Areas
     } else {
-        const chipLabels = selectedRegions.map(r => r.label).join(', ');
-        if (useViewport && !heroMap.isGlobeMode()) {
-            input.placeholder = 'Search within viewport…';
-        } else if (chipLabels) {
-            input.placeholder = `Search within ${chipLabels}…`;
-        } else {
-            input.placeholder = 'Search for place names…';
-        }
+        input.placeholder = buildPlacesPlaceholder();
         toponymBtns.forEach(btn => btn.style.display = '');
         areasBtns.forEach(btn => btn.style.display = 'none');
         // Places mode: apply its basemap unless a gazetteer is being explored
         // (Explore keeps its own basemap, set on gazetteer selection).
-        setAtlasMapMode(heroMap.isExploring() ? 'explore' : 'places');
+        const exploring = resumeExploredGazetteer() || heroMap.isExploring();
+        setAtlasMapMode(exploring ? 'explore' : 'places');
     }
     input.value = '';
     closeAreaDropdown();
+}
+
+/** Show the region boundaries again if an explored gazetteer had replaced them. */
+function showRegionLayer() {
+    if (!layerPalette) return;
+    layerPalette.restoreRegionSource();
+    if (useViewport) heroMap.hideBoundaries();   // the viewport constraint hides them
+}
+
+/** Back in Places with Explore still open on a gazetteer: draw it again where the
+ *  map is. Areas mode took it down. Returns whether there was one to draw. */
+function resumeExploredGazetteer() {
+    const body = document.querySelector('#gazetteers_offcanvas .offcanvas-body');
+    if (!layerPalette || !exploreSelection || !body || body.dataset.mode !== 'explore') return false;
+    if (!layerPalette.isActive(exploreSelection)) layerPalette.setActiveSource(exploreSelection, { fit: false });
+    return true;
+}
+
+function buildPlacesPlaceholder() {
+    if (useViewport && !heroMap.isGlobeMode()) return 'Search within viewport…';
+    const names = selectedRegions.map(r => r.label).join(', ');
+    return names ? `Search within ${names}…` : 'Search for place names…';
 }
 
 function buildAreasPlaceholder() {
@@ -2295,8 +2346,10 @@ function emitGazetteerSelection(mode) {
         PlaceList.close();
         updateExploreUrl(null);
         updatePlaceUrl(null);
+        showRegionLayer();           // its map layer goes with it
         setAtlasMapMode('places');   // no longer exploring — Places basemap
     } else {
+        closeAreaPopup();
         const previous = exploreSelection;
         exploreSelection = composed[0] || null;
         if (previous && previous !== exploreSelection) heroMap.closePlacePopup();
@@ -2512,6 +2565,7 @@ function selectAreaResult(index) {
             id: item.id,
             label: item.label,
             namespace: item.namespace || 'osm',
+            boundary: item.boundary,
             geometry: item.geometry,
         });
         return;
@@ -2570,6 +2624,7 @@ async function resolveBoundaryFromTiles(item) {
             label: item.label,
             namespace: source,
             place_id: item.place_id,
+            boundary: item.boundary,
             geometry: exact.geometry,
             exact: true,
         });
@@ -2696,25 +2751,128 @@ function updateSelectionOverlay() {
     }
 }
 
+/** Where a boundary comes from: the source (linked), its rights holder and its
+ *  licence badge, all from that gazetteer's row in the Gazetteers panel. */
+function areaSourceHtml(ns) {
+    const info = licenceInfoFor(ns) || {};
+    const name = escapeHtml(nsLabel(ns));
+    const link = /^https?:\/\//i.test(info.sourceUrl || '')
+        ? `<a class="area-source-name" href="${escapeHtml(info.sourceUrl)}" target="_blank" rel="noopener noreferrer">${name}</a>`
+        : `<span class="area-source-name">${name}</span>`;
+    return `<span class="area-source" data-source="${escapeHtml(ns)}">${link}`
+        + (info.rights ? ` <span class="area-source-rights">· Rights: ${escapeHtml(info.rights)}</span>` : '')
+        + ` ${info.badge || '<span class="area-source-rights">No licence recorded in WHG.</span>'}</span>`;
+}
+
+/* ── Area popup (Places mode, place#408) ──
+   One at a time: a click on another area re-targets it, a click on the same area
+   or on none closes it, and closing it drops the highlight. */
+let areaPopup = null;
+let areaPopupItem = null;
+
+function closeAreaPopup() {
+    if (areaPopup && areaPopup.isOpen()) areaPopup.remove();   // 'close' clears the highlight
+}
+
+function toggleAreaPopup(item, lngLat) {
+    const open = areaPopup && areaPopup.isOpen();
+    if (open && areaPopupItem && areaPopupItem.id === item.id) { closeAreaPopup(); return; }
+    try { heroMap.closePlacePopup(); } catch (e) { /* map not ready */ }
+    if (!areaPopup) {
+        areaPopup = new whg_maplibre.Popup({
+            closeButton: true, closeOnClick: false, focusAfterOpen: false,
+            maxWidth: '320px', className: 'whg-area-popup',
+        });
+        areaPopup.on('close', () => { areaPopupItem = null; heroMap.clearBoundarySelection(); });
+    }
+    areaPopupItem = item;
+    areaPopup.setLngLat(lngLat).setHTML(areaPopupHtml(item));
+    // addTo on an open popup removes it first, which would clear the new highlight.
+    if (!open) areaPopup.addTo(heroMap.map);
+    const el = areaPopup.getElement();
+    if (!el) return;
+    el.querySelectorAll('[data-area-action]').forEach(btn => btn.addEventListener('click', () => {
+        const action = btn.dataset.areaAction;
+        closeAreaPopup();
+        if (action === 'remove') { removeRegionSelection(item.id); return; }
+        if (action === 'only') selectedRegions = [];
+        addRegionSelection(item);
+        upgradeRegionGeometry(item.id, item.place_id);
+        if (gatewayData) initiateToponymSearch({ preserveFacets: true });
+    }));
+}
+
+function areaPopupHtml(item) {
+    const kind = describeBoundary(item.boundary);
+    // Tiles use -9999 / 9999 for an unknown end. Only a dated start is worth
+    // stating: it is what tells one version of a boundary from another.
+    const start = Number(item.start);
+    const end = Number(item.end);
+    let dates = '';
+    if (item.start != null && Number.isFinite(start) && start > -9999) {
+        dates = Number.isFinite(end) && end < 9999 ? formatYearWindow(start, end) : `from ${formatYear(start)}`;
+    }
+    const about = [kind, dates].filter(Boolean).join(' · ');
+    const recordUrl = sourceRecordUrl(item.place_id);
+    const selected = selectedRegions.some(r => r.id === item.id);
+    const button = (action, text, cls) =>
+        `<button type="button" class="btn btn-sm ${cls}" data-area-action="${action}">${text}</button>`;
+    let actions;
+    if (selected) {
+        actions = '<p class="area-popup-note">Place searches are limited to this area.</p>'
+            + button('remove', 'Remove this area', 'btn-outline-secondary');
+    } else {
+        actions = button('only', 'Search inside this area', 'btn-primary')
+            + (selectedRegions.length ? button('add', 'Add to selected areas', 'btn-outline-secondary') : '');
+    }
+    return `<div class="area-popup">
+        <div class="area-popup-title">${escapeHtml(item.label)}</div>
+        ${about ? `<div class="area-popup-about">${escapeHtml(about)}</div>` : ''}
+        <div class="area-popup-source">Boundary source: ${areaSourceHtml(item.namespace)}
+            ${recordUrl ? `<a class="area-popup-record" href="${escapeHtml(recordUrl)}" target="_blank" rel="noopener noreferrer">View this boundary at source</a>` : ''}
+        </div>
+        <div class="area-popup-actions">${actions}</div>
+    </div>`;
+}
+
 function renderSelectionChips() {
     updateGazetteerAreaSwitch();   // keep the coverage "Area" switch in sync with the selection
     applyGazetteerCoverageFilter(); // re-filter the gazetteer list if the Area switch is on
+    if (searchMode !== 'areas') {
+        document.getElementById('atlas_search_input').placeholder = buildPlacesPlaceholder();
+    }
     const container = document.getElementById('selection_chips');
     if (selectedRegions.length === 0) {
         container.innerHTML = '';
         return;
     }
+    const sources = [...new Set(selectedRegions.map(r => r.namespace).filter(Boolean))];
+    const recordLink = (item) => {
+        const url = sourceRecordUrl(item.place_id);
+        const text = `View this boundary at ${nsLabel(item.namespace)}`;
+        return url ? `<a class="filter-chip-source" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"
+               aria-label="${escapeHtml(text)}" title="${escapeHtml(text)}"><i class="fas fa-arrow-up-right-from-square"></i></a>` : '';
+    };
     container.innerHTML = selectedRegions.map(item => `
-        <span class="filter-chip" data-region-id="${item.id}">
+        <span class="filter-chip" data-region-id="${escapeHtml(item.id)}">
             <i class="fas fa-vector-square me-1"></i>
             ${escapeHtml(item.label)}
-            <button type="button" class="filter-chip-dismiss" aria-label="Remove" data-dismiss-id="${item.id}">
+            ${recordLink(item)}
+            <button type="button" class="filter-chip-dismiss" aria-label="Remove" data-dismiss-id="${escapeHtml(item.id)}">
                 <i class="fas fa-times"></i>
             </button>
         </span>
-    `).join(' ') + (searchMode === 'areas'
-        ? '<span class="filter-chip-hint">Click an area again to remove it. Switch to Places to search inside.</span>'
-        : '');
+    `).join(' ')
+        + (selectedRegions.length > 1
+            ? '<button type="button" class="filter-chip-clear">Clear all areas</button>' : '')
+        + `<span class="area-source-line">Boundary source: ${sources.map(areaSourceHtml).join(' ')}</span>`
+        + (searchMode === 'areas'
+            ? '<span class="filter-chip-hint">Click other areas to add them, or a selected area again to remove it. Switch to Places to search inside.</span>'
+            : '');
+    const clearAllBtn = container.querySelector('.filter-chip-clear');
+    if (clearAllBtn) {
+        clearAllBtn.addEventListener('click', () => selectedRegions.map(r => r.id).forEach(removeRegionSelection));
+    }
 
     container.querySelectorAll('.filter-chip-dismiss').forEach(btn => {
         btn.addEventListener('click', () => removeRegionSelection(btn.dataset.dismissId));
@@ -2761,6 +2919,7 @@ function initiateToponymSearch(opts = {}) {
     // Starting a search leaves Explore browsing behind — dismiss any open
     // gazetteer place popup so it doesn't linger over the new results.
     try { heroMap.closePlacePopup(); } catch (e) { /* map not ready */ }
+    closeAreaPopup();
 
     const options = gatherToponymOptions(qstr);
     console.log('Atlas: initiating toponym search', options);
@@ -3328,6 +3487,8 @@ function licenceInfoFor(ns) {
         info = {
             badge: badge ? badge.outerHTML : '',
             restricted: row.dataset.redistributable === '0',
+            sourceUrl: row.dataset.sourceUrl || '',
+            rights: row.dataset.rightsHolder || '',
         };
     }
     _licenceCache[key] = info;
