@@ -12,6 +12,7 @@ from django.conf import settings
 
 from api.schemas import TYPE_MAP
 from api.serializers_api import PlaceFeatureSerializer
+from utils.tsv_dates import tsv_dates
 
 # Redis client for coordination
 redis_client = redis.Redis.from_url(settings.CELERY_BROKER_URL)
@@ -360,6 +361,7 @@ def stream_live(obj_type, obj, request, filetype='lpf', cache_filepath=None, vie
                 "id", "title", "title_source", "title_uri", "ccodes", "matches",
                 "names", "types", "aat_types", "parent_name", "parent_id",
                 "lon", "lat", "geowkt", "geo_source", "geo_id", "start", "end",
+                "start_bound", "end_bound",
             ]
 
             if obj_type == "collection":
@@ -453,22 +455,7 @@ def stream_live(obj_type, obj, request, filetype='lpf', cache_filepath=None, vie
                             else:
                                 geo_id = str(citation_data)
 
-                start, end = '', ''
-                if feature.get('whens'):
-                    for when in feature['whens']:
-                        timespans = when.get('timespans', [])
-                        if timespans:
-                            timespan = timespans[0]
-                            if timespan.get('start'):
-                                start_val = timespan['start'].get('in', '')
-                                if start_val and not start:
-                                    start = str(start_val)
-                            if timespan.get('end'):
-                                end_val = timespan['end'].get('in', '')
-                                if end_val and not end:
-                                    end = str(end_val)
-                        if start and end:
-                            break
+                start, start_bound, end, end_bound = tsv_dates(feature.get('whens'))
 
                 names_list = []
                 if feature.get('names'):
@@ -543,6 +530,8 @@ def stream_live(obj_type, obj, request, filetype='lpf', cache_filepath=None, vie
                     geo_id,
                     start,
                     end,
+                    start_bound,
+                    end_bound,
                 ]
 
                 if obj_type == "collection":
