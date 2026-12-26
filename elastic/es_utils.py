@@ -858,6 +858,9 @@ def uriMaker(place):
     from django.shortcuts import get_object_or_404
     from datasets.models import Dataset
     ds = get_object_or_404(Dataset, id=place.dataset.id)
+    if not ds.uri_base:
+        # None on some datasets; without this, publishing one indexes none of its places.
+        return str(place.src_id)
     if 'whgazetteer' in ds.uri_base:
         return ds.uri_base + str(place.id)
     else:
