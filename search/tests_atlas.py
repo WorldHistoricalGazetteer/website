@@ -254,6 +254,18 @@ class BoundariesFailureTests(AtlasTestBase):
         self.assertEqual(resp.json()["results"], [])
         self.assertIs(resp.json()["gateway"], True)
 
+    def test_administrative_type_is_read_as_a_bare_word_or_as_the_osm_uri(self):
+        uri = "https://wiki.openstreetmap.org/wiki/Tag:boundary=administrative"
+        def hit(pid, types):
+            return {"place_id": pid, "title": pid, "namespace": "osm", "types": types, "repr_point": [0, 51]}
+        hits = [hit("osm:r1", [{"identifier": "administrative"}]),
+                hit("osm:r2", [{"identifier": uri, "sourceLabel": "boundary=administrative"}]),
+                hit("osm:r3", [{"identifier": "https://wiki.openstreetmap.org/wiki/Tag:place=suburb",
+                                "sourceLabel": "place=suburb"}])]
+        with patch(POST, return_value=_Resp(200, {"hits": hits, "total": 3})):
+            resp = self.boundaries()
+        self.assertEqual(sorted(r["place_id"] for r in resp.json()["results"]), ["osm:r1", "osm:r2"])
+
     def test_timeout_is_504(self):
         with patch(POST, side_effect=requests.Timeout("slow")) as post:
             resp = self.boundaries()

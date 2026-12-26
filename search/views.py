@@ -1573,6 +1573,17 @@ def atlas_geometry(request):
     return JsonResponse(data)
 
 
+def _is_administrative_type(t) -> bool:
+    """True for the gateway's OSM ``boundary=administrative`` type. Its ``identifier`` was the
+    bare word ``administrative`` and is now the OSM wiki URI (2026-12-26), so the tag's own
+    ``sourceLabel`` and the URI's ending are read as well as the old bare word."""
+    if not isinstance(t, dict):
+        return False
+    ident = str(t.get("identifier") or "")
+    return (ident == "administrative" or ident.endswith("boundary=administrative")
+            or t.get("sourceLabel") == "boundary=administrative")
+
+
 @atlas_endpoint("boundaries")
 def atlas_boundaries(request):
     """Name search over the OSM/OHM administrative boundaries behind the Atlas
@@ -1585,7 +1596,8 @@ def atlas_boundaries(request):
 
     Boundary features are picked out of the gateway's hits by their source
     type: OSM and OHM both tag administrative areas ``boundary=administrative``,
-    which the index normalises to a type with identifier ``administrative``.
+    which the index normalises to a type whose identifier was ``administrative`` and is now the OSM
+    wiki URI ending ``boundary=administrative`` (``_is_administrative_type`` reads both).
     The index holds no polygons for these features (only a representative
     point), so the client follows a selection up by locating the same
     ``place_id`` in the boundary tiles.
@@ -1632,8 +1644,7 @@ def atlas_boundaries(request):
 
     results = []
     for hit in (data.get("hits") or []):
-        if not any((t or {}).get("identifier") == "administrative"
-                   for t in (hit.get("types") or [])):
+        if not any(_is_administrative_type(t) for t in (hit.get("types") or [])):
             continue
         # No representative point means the client has nowhere to fly to and so
         # no way to find the polygon in the tiles — the result would be inert.
