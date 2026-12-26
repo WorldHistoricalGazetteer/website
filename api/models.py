@@ -419,6 +419,9 @@ class GazetteerRegistryEntry(models.Model):
     h3_coverage_coarse = models.JSONField(default=list)
     # ``[min_start_year, max_end_year]`` with each endpoint optionally null.
     temporal_extent = models.JSONField(default=list)
+    # When the source was compiled, where that is not the span it describes
+    # (place#288: kain_par's geometry is of 1851, its parishes far older). Push-managed.
+    source_year = models.IntegerField(null=True, blank=True)
 
     # ── Attribution / licence / rights (citations design §3.2) ──────────
     # Source-of-truth = indexing ``AUTHORITIES`` → pushed by Batch 11

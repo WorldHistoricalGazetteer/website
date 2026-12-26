@@ -1970,6 +1970,8 @@ class SourceGazetteersView(APIView):
             'core': e.core,
             'gazetteer_type': e.gazetteer_type,
             'temporal_extent': e.temporal_extent or [],
+            # Year the source was compiled, when temporal_extent does not say (place#288).
+            'source_year': e.source_year,
             # Per-place "view at source" URL template (place#121); '' when the
             # source has no public per-item page. Powers the Atlas popup link.
             'web_item': e.web_item or '',

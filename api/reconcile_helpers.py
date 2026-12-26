@@ -392,6 +392,7 @@ def place_types(src) -> list:
 
     def add(identifier, label):
         identifier = str(identifier or "").strip()
+        identifier = identifier.removeprefix("http://vocab.getty.edu/aat/")  # place#305
         if identifier.isdigit():
             identifier = f"aat:{identifier}"
         if not identifier and not label:

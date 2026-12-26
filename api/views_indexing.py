@@ -127,6 +127,8 @@ class GazetteerInventoryView(AuthenticatedAPIView):
             "h3_coverage": entry.get("h3_coverage", []),
             "h3_coverage_coarse": entry.get("h3_coverage_coarse", []),
             "temporal_extent": entry.get("temporal_extent", []),
+            # Sent only when it applies, so absence on a push clears it (place#288).
+            "source_year": entry.get("source_year"),
         }
         owner_user_id = entry.get("owner_user_id")
         if owner_user_id is not None:

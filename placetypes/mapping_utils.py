@@ -21,6 +21,11 @@ from django.core.cache import cache as django_cache
 
 logger = logging.getLogger(__name__)
 
+# A Wikidata type identifier in the ``places`` index: a bare QID today, the entity URI once
+# place#305 switches. Lucene regexp, so the literal dots are escaped.
+WIKIDATA_ENTITY = "http://www.wikidata.org/entity/"
+WIKIDATA_TYPE_PATTERN = r"(http://www\.wikidata\.org/entity/)?Q.*"
+
 DATA_DIR = Path(__file__).parent / "data"
 
 # Map from vocabulary name to ES field on AAT type documents
@@ -317,7 +322,7 @@ def get_wikidata_types():
                         "by_ident": {
                             "terms": {
                                 "field": "types.identifier",
-                                "include": "Q.*",
+                                "include": WIKIDATA_TYPE_PATTERN,
                                 "size": 10000,
                             },
                         }
@@ -327,7 +332,7 @@ def get_wikidata_types():
             request_timeout=8,
         )
         for bucket in resp["aggregations"]["qid_agg"]["by_ident"]["buckets"]:
-            qid = bucket["key"]
+            qid = bucket["key"].removeprefix(WIKIDATA_ENTITY)
             if qid.startswith("Q"):
                 qid_counts[qid] = bucket["doc_count"]
     except Exception as e:
@@ -824,7 +829,7 @@ def get_mapping_stats():
                         "by_ident": {
                             "terms": {
                                 "field": "types.identifier",
-                                "include": "Q.*",
+                                "include": WIKIDATA_TYPE_PATTERN,
                                 "size": 10000,
                             },
                         }
@@ -834,7 +839,7 @@ def get_mapping_stats():
             request_timeout=8,
         )
         for bucket in resp["aggregations"]["qid_agg"]["by_ident"]["buckets"]:
-            qid = bucket["key"]
+            qid = bucket["key"].removeprefix(WIKIDATA_ENTITY)
             if qid.startswith("Q"):
                 cnt = bucket["doc_count"]
                 wd_total_terms += 1
