@@ -52,9 +52,9 @@ def year_label(y: int) -> str:
     return f"{digits(y)} BCE" if y < 0 else digits(y)
 
 
-# Index namespaces whose stored years are astronomical (place#369). The rest (chgis, clio, osm,
-# contributed ``whg`` records) are not established and are read as they are.
-ASTRONOMICAL_NAMESPACES = frozenset({"wd", "pl", "tgn", "tm", "po", "ohm"})
+# Index namespaces whose stored years are astronomical (place#369). The rest (osm, contributed
+# ``whg`` records) are not established and are read as they are.
+ASTRONOMICAL_NAMESPACES = frozenset({"wd", "pl", "tgn", "tm", "po", "ohm", "chgis", "clio"})
 
 # Gateway keys whose values are years.
 _YEAR_KEYS = ("timespans", "temporal_range", "temporal_core")

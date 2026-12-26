@@ -12,7 +12,7 @@ import { toAstronomical, toHistorical } from './years';
 // Tile sources whose years are astronomical (utils/years.py ASTRONOMICAL_NAMESPACES).
 // A source is named by its namespace, with an optional ``_suffix``; contributed
 // datasets (``whg-<id>``) are not converted.
-const ASTRONOMICAL = new Set(['wd', 'pl', 'tgn', 'tm', 'po', 'ohm']);
+const ASTRONOMICAL = new Set(['wd', 'pl', 'tgn', 'tm', 'po', 'ohm', 'chgis', 'clio']);
 
 export function isAstronomicalSource(source) {
 	return ASTRONOMICAL.has(String(source || '').split('_')[0]);

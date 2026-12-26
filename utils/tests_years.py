@@ -70,8 +70,13 @@ class GatewayRecordTests(SimpleTestCase):
         self.assertEqual(out["geometries"][0]["timespans"], [[-500, 14]])
         self.assertEqual(record["temporal_range"], [-749, 2100])  # not changed in place
 
+    def test_chgis_and_cliopatria_are_converted(self):
+        for pid in ("chgis:1", "clio:2"):
+            out = years.historical_record({"place_id": pid, "temporal_range": [-220, 10]})
+            self.assertEqual(out["temporal_range"], [-221, 10])
+
     def test_other_namespaces_are_read_as_they_are(self):
-        for pid in ("chgis:1", "whg:5:a", "osm:2"):
+        for pid in ("gn:1", "whg:5:a", "osm:2"):
             record = {"place_id": pid, "temporal_range": [-749, 10]}
             self.assertEqual(years.historical_record(record), record)
 
