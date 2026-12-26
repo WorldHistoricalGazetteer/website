@@ -30,6 +30,7 @@ import { atlasNotice, fetchJSON, failureHtml, messageHtml } from './atlasNotice.
 import './toggle-truncate.js';
 import '../css/typeahead.css';
 import '../css/atlas.css';
+import { formatArea } from './areaSize';
 
 /* ═══════════════════════════════════════════════════════════════════
    State
@@ -2783,6 +2784,7 @@ function toggleAreaPopup(item, lngLat) {
     if (!open) areaPopup.addTo(heroMap.map);
     const el = areaPopup.getElement();
     if (!el) return;
+    showAreaPopupSize(item, el);
     el.querySelectorAll('[data-area-action]').forEach(btn => btn.addEventListener('click', () => {
         const action = btn.dataset.areaAction;
         closeAreaPopup();
@@ -2792,6 +2794,17 @@ function toggleAreaPopup(item, lngLat) {
         upgradeRegionGeometry(item.id, item.place_id);
         if (gatewayData) initiateToponymSearch({ preserveFacets: true });
     }));
+}
+
+/* Measured from the exact polygon only: the tile fragments under a click are
+   whatever happens to be loaded, and would understate the area (place#277). */
+async function showAreaPopupSize(item, el) {
+    if (!item.place_id || !window.turf) return;
+    const exact = await fetchExactGeometry(item.place_id);
+    const out = el.querySelector('[data-area-size]');
+    if (!exact || !exact.geometry || !out || areaPopupItem !== item) return;
+    const size = formatArea(window.turf.area({ type: 'Feature', geometry: exact.geometry, properties: {} }) / 1e6);
+    if (size) out.textContent = size.charAt(0).toUpperCase() + size.slice(1);
 }
 
 function areaPopupHtml(item) {
@@ -2820,6 +2833,7 @@ function areaPopupHtml(item) {
     return `<div class="area-popup">
         <div class="area-popup-title">${escapeHtml(item.label)}</div>
         ${about ? `<div class="area-popup-about">${escapeHtml(about)}</div>` : ''}
+        <div class="area-popup-about" data-area-size aria-live="polite"></div>
         <div class="area-popup-source">Boundary source: ${areaSourceHtml(item.namespace)}
             ${recordUrl ? `<a class="area-popup-record" href="${escapeHtml(recordUrl)}" target="_blank" rel="noopener noreferrer">View this boundary at source</a>` : ''}
         </div>

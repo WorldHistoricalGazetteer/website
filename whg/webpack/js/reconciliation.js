@@ -47,6 +47,7 @@ const loadXlsx = async () => (Xlsx || (Xlsx = await import(/* webpackChunkName: 
 let TextExtract = null; // mammoth (.docx) + pdf.js (.pdf) for the NER importer — loaded only when such a file is chosen
 const loadTextExtract = async () => (TextExtract || (TextExtract = await import(/* webpackChunkName: "recon-textextract" */ './recon-textextract.js')));
 import * as Sync from './recon-sync.js'; // collaborative-project API (place#112, Phase 0/1) — tiny, always bundled
+import { describeScopeSize } from './areaSize';
 
 const PREVIEW_ROWS = 20;
 const RECON_ENDPOINT = '/reconcile';   // WHG standard OpenRefine reconciliation service (same-origin)
@@ -7218,10 +7219,28 @@ function renderScopeWhgSelected() {
   const p = _scopeDraft.whgPlace;
   box.innerHTML = p
     ? `<span class="badge bg-primary">${esc(truncateText(p.title, 40))}</span> <span class="text-muted small">${esc(p.id)}</span> ` +
-      `<button type="button" class="btn btn-sm btn-link p-0 ms-1" id="recon-scope-whg-clear">clear</button>`
+      `<button type="button" class="btn btn-sm btn-link p-0 ms-1" id="recon-scope-whg-clear">clear</button>` +
+      `<div class="text-muted small" id="recon-scope-whg-size" aria-live="polite"></div>`
     : '<span class="text-muted small">No place selected.</span>';
+  if (p) showScopeWhgSize(p);
   const clr = el('recon-scope-whg-clear');
   if (clr) clr.addEventListener('click', () => { _scopeDraft.whgPlace = null; renderScopeWhgSelected(); });
+}
+// The chosen region's size, from the gateway's own scope report for it, so it is the region a run will
+// actually search (place#277). Kept on the draft: the box is re-rendered each time the modal opens.
+async function showScopeWhgSize(place) {
+  if (place.size === undefined) {
+    try {
+      const data = await postReconcile({ q0: { query: place.title, type: 'place', limit: 1,
+        contained_in: barePlaceId(place.id) } }, getCsrf());
+      place.size = describeScopeSize(data.q0 && data.q0.scope);
+    } catch (err) {
+      console.warn('[recon] region size unavailable', err);
+      return;
+    }
+  }
+  const out = el('recon-scope-whg-size');
+  if (out && _scopeDraft.whgPlace === place) out.textContent = place.size;
 }
 let _scopeDrawing = false; // true while the polygon is being drawn (waiting for map clicks)
 function updateScopeDrawStatus() {
