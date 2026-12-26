@@ -28,7 +28,7 @@ class UploadYearTests(SimpleTestCase):
         self.assertEqual(historical_date("0000"), "-1")
 
     def test_long_negative_years_are_not_cut_short(self):
-        self.assertEqual(parse_dates(_feature("-09999"))[1], [-10000, -10000])
+        self.assertEqual(parse_dates(_feature("-9999"))[1], [-9999, -9999])
         self.assertEqual(parse_dates(_feature("-201300000"))[1], [-201300000, -201300000])
 
     def test_the_feature_is_left_as_written(self):

@@ -10,12 +10,12 @@
 import { toAstronomical, toHistorical } from './years';
 
 // Tile sources whose years are astronomical (utils/years.py ASTRONOMICAL_NAMESPACES).
-// A source is named by its namespace, with an optional ``_suffix``; contributed
-// datasets (``whg-<id>``) are not converted.
-const ASTRONOMICAL = new Set(['wd', 'pl', 'tgn', 'tm', 'po', 'ohm', 'chgis', 'clio']);
+// A source is named by its namespace, with an optional ``_suffix``; a contributed
+// dataset's is ``whg-<id>``.
+const ASTRONOMICAL = new Set(['wd', 'pl', 'tgn', 'tm', 'po', 'ohm', 'chgis', 'clio', 'whg']);
 
 export function isAstronomicalSource(source) {
-	return ASTRONOMICAL.has(String(source || '').split('_')[0]);
+	return ASTRONOMICAL.has(String(source || '').split(/[_:-]/)[0]);
 }
 
 /** A tile's start/end year for display, historical. The open-end sentinels are kept. */

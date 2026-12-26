@@ -7,6 +7,7 @@ exact date. The download writes the pair and the upload reads it back.
 LP-TSV years are historical (-500 is 500 BCE); LPF's are ISO 8601, where the same year is
 "-0499" (place#369). ``years_to_iso`` converts on upload and ``tsv_dates`` converts back.
 """
+import copy
 import re
 
 from utils.years import to_astronomical, to_historical
@@ -25,6 +26,8 @@ def iso_date(value):
     if not match or int(match.group(1)) >= 0:
         return value
     year = to_astronomical(int(match.group(1)))
+    if year == int(match.group(1)):  # a placeholder or deep time
+        return value
     return f"{'-' if year < 0 else ''}{abs(year):04d}{match.group(2) or ''}"
 
 
@@ -51,6 +54,42 @@ def years_to_iso(feature):
         for citation in name.get('citations') or []:
             if citation.get('year') not in (None, ''):
                 citation['year'] = iso_date(citation['year'])
+
+
+def _convert_when(node, convert):
+    """``convert`` every ``timespans`` date found anywhere in ``node``, in place."""
+    if isinstance(node, list):
+        for item in node:
+            _convert_when(item, convert)
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            if key != 'timespans' or not isinstance(value, list):
+                _convert_when(value, convert)
+                continue
+            for timespan in value:
+                for side in ('start', 'end'):
+                    date = timespan.get(side) if isinstance(timespan, dict) else None
+                    if isinstance(date, dict):
+                        for bound in ('in',) + BOUNDS:
+                            if date.get(bound) not in (None, ''):
+                                date[bound] = _keeping_type(date[bound], convert)
+    return node
+
+
+def _keeping_type(value, convert):
+    out = convert(value)
+    return int(out) if isinstance(value, int) and isinstance(out, str) else out
+
+
+def iso_when(node):
+    """Stored historical dates as ISO 8601, in place (any jsonb holding a ``when``)."""
+    return _convert_when(node, iso_date)
+
+
+def historical_when(node):
+    """A copy of stored jsonb with its dates in historical numbering, for display and for
+    code that counts years as the app does."""
+    return _convert_when(copy.deepcopy(node), historical_date)
 
 
 def _order(value):

@@ -1,4 +1,5 @@
 # api/serializers_api.py
+from utils.tsv_dates import historical_when
 import json
 import logging
 from functools import reduce
@@ -615,7 +616,7 @@ class PlacePreviewSerializer(serializers.ModelSerializer):
     def get_year_ranges(self, obj):
         ranges = []
         for when in obj.whens.all():
-            data = getattr(when, "jsonb", {}) or {}
+            data = historical_when(getattr(when, "jsonb", {}) or {})
             timespans = data.get("timespans", [])
 
             for ts in timespans:

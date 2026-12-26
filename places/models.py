@@ -1,4 +1,5 @@
 # place.models
+from utils.tsv_dates import historical_when
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.gis.geos import GeometryCollection
@@ -278,7 +279,7 @@ class PlaceGeom(models.Model):
             return int(parse_edtf(yearPadder(list(expr.values())[0])).get_year())
 
         # when = pg.jsonb['when'] if 'when' in pg.jsonb else None
-        when = self.jsonb['when'] if 'when' in self.jsonb else None
+        when = historical_when(self.jsonb['when']) if 'when' in self.jsonb else None
         tsarr = when['timespans'] if when and 'timespans' in when else None
         years = [];
         nullset = set([None]);

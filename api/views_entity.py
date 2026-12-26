@@ -1,4 +1,5 @@
 # api/views_entity.py
+from utils.tsv_dates import historical_when
 import logging
 import os
 from urllib.parse import quote as urlquote
@@ -742,7 +743,7 @@ def _lpf_timespans(when):
     """An LPF ``when`` as the gateway's ``[{"start": int, "end": int}]`` (either
     may be None). ``in`` first, then the outer bound of the range."""
     out = []
-    spans = when.get("timespans") if isinstance(when, dict) else None
+    spans = historical_when(when).get("timespans") if isinstance(when, dict) else None
     for ts in spans if isinstance(spans, list) else []:
         if not isinstance(ts, dict):
             continue

@@ -2,6 +2,7 @@
 # misc elasticsearch supporting tasks
 # revs: 2021-03; 2020-03; 2019-10-01; 2019-03-05;
 
+from utils.tsv_dates import historical_when
 from django.contrib.auth import get_user_model
 
 from datasets.geometry_utils import _simplify_geometry
@@ -966,7 +967,7 @@ def parsePlace(place, attr):
                     arr.append(geom_doc)
 
         elif attr == 'whens':
-            when_ts = obj.jsonb['timespans']
+            when_ts = historical_when(obj.jsonb)['timespans']
             # TODO: index wants numbers, spec says strings
             # expect strings, including operators
             for t in when_ts:

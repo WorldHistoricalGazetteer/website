@@ -1,3 +1,4 @@
+from utils.tsv_dates import historical_when
 import re
 #
 # abbreviated place attribute lists from queryset
@@ -19,7 +20,7 @@ def attribListFromSet(attr, qs, exclude_title=None):
 
     obj = {"label": label}
     if 'when' in j:
-      when = j['when'] if isinstance(j['when'], dict) else {}
+      when = historical_when(j['when']) if isinstance(j['when'], dict) else {}
       spans = when.get('timespans') if isinstance(when.get('timespans'), list) else []
       years = []
       for t in spans:

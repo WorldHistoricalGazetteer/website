@@ -19,6 +19,7 @@ portal modal's JSON, ``search.views.atlas_place``) is unchanged.
 """
 from __future__ import annotations
 
+from utils.tsv_dates import historical_when
 import logging
 import re
 import time
@@ -226,7 +227,7 @@ def _when_text(when) -> str:
     if not isinstance(when, dict):
         return ""
     spans = []
-    given = when.get("timespans")
+    given = historical_when(when).get("timespans")
     for ts in given if isinstance(given, list) else []:
         if not isinstance(ts, dict):
             continue

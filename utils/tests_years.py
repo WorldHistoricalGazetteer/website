@@ -50,7 +50,7 @@ class DeepTimeTests(SimpleTestCase):
         for y in (-575_000_000, -1_626_050, -100_000):
             self.assertEqual(to_historical(y), y)
             self.assertEqual(to_astronomical(y), y)
-        self.assertEqual(to_historical(-99_999), -100_000)
+        self.assertEqual(to_historical(-99_998), -99_999)
         self.assertEqual(to_historical(-499), -500)
 
 
@@ -76,7 +76,7 @@ class GatewayRecordTests(SimpleTestCase):
             self.assertEqual(out["temporal_range"], [-221, 10])
 
     def test_other_namespaces_are_read_as_they_are(self):
-        for pid in ("gn:1", "whg:5:a", "osm:2"):
+        for pid in ("gn:1", "osm:2"):
             record = {"place_id": pid, "temporal_range": [-749, 10]}
             self.assertEqual(years.historical_record(record), record)
 

@@ -538,7 +538,7 @@ def _registry_version() -> str:
 
 def _app_years(namespace, extent):
     """A registry ``temporal_extent`` in the app's year numbering (place#369)."""
-    if namespace in ASTRONOMICAL_NAMESPACES:
+    if str(namespace).split(':', 1)[0] in ASTRONOMICAL_NAMESPACES:
         return [to_historical(y) for y in extent or []]
     return extent or []
 

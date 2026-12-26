@@ -1,3 +1,4 @@
+from utils.tsv_dates import historical_when
 import json
 import logging
 import time
@@ -350,7 +351,7 @@ def generate_mapdata(category, id, refresh=False, withheld_dataset_pks=None):
                 # Extract temporal range from this specific geometry
                 geom_min = None
                 geom_max = None
-                when = subgeom.get("when", {})
+                when = historical_when(subgeom.get("when", {}))
                 timespans = when.get("timespans", [])
 
                 if timespans:

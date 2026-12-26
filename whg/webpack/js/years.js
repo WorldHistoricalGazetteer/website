@@ -11,13 +11,15 @@ const GROUP_FROM = 10000;
 
 // From this far back years are round figures and are never shifted (as utils/years.py).
 const DEEP_TIME = -100000;
+// "Unknown" written as a year by contributed data; never shifted either (utils/years.py)
+const PLACEHOLDERS = [-9999, -10000, -99999];
 
 export function toHistorical(y) {
-    return y == null || y > 0 || y <= DEEP_TIME ? y : y - 1;
+    return y == null || y > 0 || y <= DEEP_TIME || PLACEHOLDERS.includes(Number(y)) ? y : y - 1;
 }
 
 export function toAstronomical(y) {
-    return y != null && y < 0 && y > DEEP_TIME ? y + 1 : y;
+    return y != null && y < 0 && y > DEEP_TIME && !PLACEHOLDERS.includes(Number(y)) ? y + 1 : y;
 }
 
 function digits(y) {

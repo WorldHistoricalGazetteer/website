@@ -254,6 +254,15 @@
                     spreadsheets (.xlsx, .ods).
                     <span class="strong"><i>NOTE: Encoding for all uploaded files must be unicode (UTF-8)</i>.</span>
                 </p>
+                <p class="mb-0 text-uppercase"><b>Dates before year 1</b></p>
+                <p class="mb-2">The two formats number BCE years differently, so please check which one your file uses:</p>
+                <ul class="mb-2 ps-3">
+                    <li><b>LP-TSV</b> (and spreadsheets): write the year as historians count it, so
+                        <code>-500</code> is 500 BCE and <code>-1</code> is 1 BCE.</li>
+                    <li><b>Linked Places (JSON-LD)</b>: dates are ISO 8601, which has a year zero, so
+                        <code>-0499</code> is 500 BCE and <code>0000</code> is 1 BCE. If your source counts
+                        500 BCE as <code>-500</code>, add 1 to every BCE year before uploading.</li>
+                </ul>
                 <p class="mb-0 text-uppercase">
                     <mark-g>Quick Start</mark-g>
                 </p>
