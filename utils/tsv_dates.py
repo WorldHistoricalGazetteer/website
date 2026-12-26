@@ -3,10 +3,54 @@
 A date in LPF is exact (``in``) or a bound (``earliest`` / ``latest``). ``start`` and ``end``
 hold one year each, so the ``*_bound`` column says which bound it is, and is blank for an
 exact date. The download writes the pair and the upload reads it back.
+
+LP-TSV years are historical (-500 is 500 BCE); LPF's are ISO 8601, where the same year is
+"-0499" (place#369). ``years_to_iso`` converts on upload and ``tsv_dates`` converts back.
 """
 import re
 
+from utils.years import to_astronomical, to_historical
+
 BOUNDS = ('earliest', 'latest')
+
+
+# A year, then optionally "-MM[-DD]". Excel hands a whole year over as "-500.0".
+_DATE = re.compile(r'^\s*(-?\d+)(?:\.0)?(-\d\d(?:-\d\d)?)?\s*$')
+
+
+def iso_date(value):
+    """A historical LP-TSV date as ISO 8601. Only BCE years change; anything else,
+    unreadable values included, is returned as it is for the schema to judge."""
+    match = _DATE.match(str(value))
+    if not match or int(match.group(1)) >= 0:
+        return value
+    year = to_astronomical(int(match.group(1)))
+    return f"{'-' if year < 0 else ''}{abs(year):04d}{match.group(2) or ''}"
+
+
+def historical_date(value):
+    """The inverse of ``iso_date``, for a stored ISO 8601 date written to LP-TSV."""
+    match = _DATE.match(str(value))
+    if not match:
+        return value
+    year = int(match.group(1))
+    converted = to_historical(year)
+    return value if converted == year else f"{converted}{match.group(2) or ''}"
+
+
+def years_to_iso(feature):
+    """Put every year an LP-TSV row gave into ISO 8601, in place."""
+    for timespan in (feature.get('when') or {}).get('timespans') or []:
+        for side in ('start', 'end'):
+            date = (timespan or {}).get(side)
+            if isinstance(date, dict):
+                for key in ('in',) + BOUNDS:
+                    if date.get(key) not in (None, ''):
+                        date[key] = iso_date(date[key])
+    for name in feature.get('names') or []:
+        for citation in name.get('citations') or []:
+            if citation.get('year') not in (None, ''):
+                citation['year'] = iso_date(citation['year'])
 
 
 def _order(value):
@@ -38,8 +82,9 @@ def _pick(candidates, choose):
 def tsv_dates(whens):
     """``(start, start_bound, end, end_bound)`` over every timespan of every ``when``:
     the earliest start and the latest end."""
-    return (*_pick(_candidates(whens, 'start', ('in', 'earliest', 'latest')), min),
-            *_pick(_candidates(whens, 'end', ('in', 'latest', 'earliest')), max))
+    start, start_bound = _pick(_candidates(whens, 'start', ('in', 'earliest', 'latest')), min)
+    end, end_bound = _pick(_candidates(whens, 'end', ('in', 'latest', 'earliest')), max)
+    return historical_date(start), start_bound, historical_date(end), end_bound
 
 
 def apply_date_bounds(feature, record):

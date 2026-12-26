@@ -55,6 +55,7 @@ from elastic.es_utils import (
 from main.models import Comment
 from places.models import *
 from places.concordance import is_placeholder_identifier
+from utils.tsv_dates import iso_date
 from utils.regions_countries import get_regions_countries
 from validation.views import validate_file
 from .forms import (
@@ -1758,8 +1759,9 @@ def update_rels_tsv(pobj, row):
             src_id=src_id,
             jsonb={
                 "timespans": [{
-                    "start": {"earliest": pobj.minmax[0]},
-                    "end": {"latest": pobj.minmax[1]}
+                    # the row's years are historical; a stored `when` is ISO 8601 (place#369)
+                    "start": {"earliest": iso_date(pobj.minmax[0])},
+                    "end": {"latest": iso_date(pobj.minmax[1])}
                 }]
             }
         )

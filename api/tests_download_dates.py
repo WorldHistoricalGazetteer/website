@@ -21,7 +21,8 @@ def when(*timespans):
 
 class TsvDatesTests(SimpleTestCase):
     def test_bounds_are_kept_and_named(self):
-        self.assertEqual(tsv_dates([when({"start": {"earliest": -27}, "end": {"latest": 476}})]),
+        # stored years are ISO 8601, the file's are historical (place#369)
+        self.assertEqual(tsv_dates([when({"start": {"earliest": -26}, "end": {"latest": 476}})]),
                          ("-27", "earliest", "476", "latest"))
 
     def test_exact_dates_have_no_bound(self):
@@ -30,12 +31,12 @@ class TsvDatesTests(SimpleTestCase):
 
     def test_every_timespan_counts_and_years_compare_as_numbers(self):
         whens = [when({"start": {"in": "900"}, "end": {"in": "950"}},
-                      {"start": {"latest": "-500"}, "end": {"earliest": "1200"}}),
-                 when({"start": {"earliest": "-44"}})]
+                      {"start": {"latest": "-0499"}, "end": {"earliest": "1200"}}),
+                 when({"start": {"earliest": "-0043"}})]
         self.assertEqual(tsv_dates(whens), ("-500", "latest", "1200", "earliest"))
 
     def test_year_zero_is_a_date(self):
-        self.assertEqual(tsv_dates([when({"start": {"in": 0}})]), ("0", "", "", ""))
+        self.assertEqual(tsv_dates([when({"start": {"in": "0000"}})]), ("-1", "", "", ""))
 
     def test_nothing_to_report(self):
         for whens in (None, [], [{}], [{"timespans": None}], [when({"start": None})]):
@@ -75,7 +76,7 @@ class TsvDownloadDatesTests(TestCase):
                                         description="D", creator="C", public=True)
         place = Place.objects.create(title="Placeville", src_id="abc", dataset=ds, ccodes=["GB"])
         PlaceName.objects.create(place=place, toponym="Placeville", jsonb={"toponym": "Placeville"})
-        PlaceWhen.objects.create(place=place, jsonb=when({"start": {"earliest": -27}, "end": {"latest": 476}}))
+        PlaceWhen.objects.create(place=place, jsonb=when({"start": {"earliest": "-0026"}, "end": {"latest": "476"}}))
 
         from api.download_file import stream_live
         import zlib
@@ -95,4 +96,4 @@ class TsvDownloadDatesTests(TestCase):
             parse_to_LPF(str(path), ".tsv")
             [feature] = json.loads(path.with_suffix(".jsonld").read_text())["features"]
         self.assertEqual(feature["when"]["timespans"],
-                         [{"start": {"earliest": "-27"}, "end": {"latest": "476"}}])
+                         [{"start": {"earliest": "-0026"}, "end": {"latest": "476"}}])

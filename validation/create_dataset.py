@@ -225,7 +225,7 @@ def save_dataset(task_id):
 
         try:
             logger.debug(f"Trying ds_insert...")
-            ds_insert(jsonld_filepath, dataset, task_id, iso_years=not delimited_filepath)
+            ds_insert(jsonld_filepath, dataset, task_id)
         except Exception as e:
             dataset.delete()
             raise
@@ -370,9 +370,7 @@ def save_dataset(task_id):
     redis_client.hset(task_id, 'insertion_error', message)
 
 
-def ds_insert(jsonld_filepath, ds, task_id, iso_years=True):
-    """``iso_years``: the file's dates are LPF's ISO 8601 (astronomical) years. False for a
-    delimited upload converted to LPF, whose years are historical (place#369)."""
+def ds_insert(jsonld_filepath, ds, task_id):
     places_already_exist = Place.objects.filter(dataset=ds.label).exists()
     if places_already_exist:
         message = f"Database already contains places for dataset '{ds.label}'. Cannot add more."
@@ -501,7 +499,7 @@ def ds_insert(jsonld_filepath, ds, task_id, iso_years=True):
                     if ccodes is None and geojson:
                         ccodes = ccodesFromGeom(geojson)
                     # logger.debug(f'ccodes: {ccodes}')
-                    intervals, minmax = parse_dates(feat, iso_years)
+                    intervals, minmax = parse_dates(feat)
                     # logger.debug(f"intervals: {intervals}")
                     # logger.debug(f"minmax: {minmax}")
                     fclass_list = get_fclass_list(feat)
@@ -601,7 +599,7 @@ def ds_insert(jsonld_filepath, ds, task_id, iso_years=True):
         logger.error(f"ds_insert: could not resync id sequences: {e}")
 
 
-def parse_dates(feature, iso_years=True):
+def parse_dates(feature):
     """Collect the feature's temporal claims ABOUT THE PLACE, for `Place.minmax` / `Place.timespans`.
 
     Deliberately NOT every location LPF permits a `when`. A `when` on the geometry is a claim about
@@ -619,9 +617,9 @@ def parse_dates(feature, iso_years=True):
     The other locations stay: a name, a type or a relation holding during a period each attest the
     PLACE at that time, which is what `minmax` is for.
 
-    The years returned are historical (-500 is 500 BCE), as the app's are. With ``iso_years`` the
-    strings read are ISO 8601, where "-0499" is 500 BCE, so they are converted (place#369). The
-    feature's own `when` is stored as written either way.
+    The strings read are LPF's ISO 8601, where "-0499" is 500 BCE (a delimited upload has been
+    converted to it by ``utils.tsv_dates.years_to_iso``). The years returned are historical
+    (-500 is 500 BCE), as the app's are (place#369). The feature's own `when` is stored as written.
     """
     paths = [  # `when` locations that speak about the place itself
         ['when'],
@@ -634,7 +632,7 @@ def parse_dates(feature, iso_years=True):
     timespans = []
 
     def in_app_numbering(year):
-        return to_historical(year) if iso_years else year
+        return to_historical(year)
 
     def reduce_timespan_to_years(timespan):
 

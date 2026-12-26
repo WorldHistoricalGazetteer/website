@@ -15,7 +15,7 @@ from django.conf import settings
 from django.http import Http404, HttpResponse, JsonResponse
 from django.utils import timezone
 
-from utils.tsv_dates import apply_date_bounds
+from utils.tsv_dates import apply_date_bounds, years_to_iso
 from validation.create_dataset import read_json_features_in_batches
 from validation.tasks import validate_feature_batch, cleanup
 import redis
@@ -291,6 +291,7 @@ def parse_to_LPF(delimited_filepath, ext):
                     # `start_bound` / `end_bound` say a year is a bound, not exact (place#411).
                     # An unknown value stays in `in`, so schema validation reports the row.
                     apply_date_bounds(lpf_feature, record)
+                    years_to_iso(lpf_feature)
 
                     if 'geometry' in lpf_feature and 'coordinates' in lpf_feature['geometry']:
                         lpf_feature['geometry']['type'] = 'Point'
