@@ -10,7 +10,7 @@ LP-TSV years are historical (-500 is 500 BCE); LPF's are ISO 8601, where the sam
 import copy
 import re
 
-from utils.years import to_astronomical, to_historical
+from utils.years import contributed_to_astronomical, contributed_to_historical
 
 BOUNDS = ('earliest', 'latest')
 
@@ -25,7 +25,7 @@ def iso_date(value):
     match = _DATE.match(str(value))
     if not match or int(match.group(1)) >= 0:
         return value
-    year = to_astronomical(int(match.group(1)))
+    year = contributed_to_astronomical(int(match.group(1)))
     if year == int(match.group(1)):  # a placeholder or deep time
         return value
     return f"{'-' if year < 0 else ''}{abs(year):04d}{match.group(2) or ''}"
@@ -37,7 +37,7 @@ def historical_date(value):
     if not match:
         return value
     year = int(match.group(1))
-    converted = to_historical(year)
+    converted = contributed_to_historical(year)
     return value if converted == year else f"{converted}{match.group(2) or ''}"
 
 

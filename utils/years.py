@@ -26,19 +26,29 @@ GROUP_FROM = 10_000
 # From this far back a single year is meaningless and the figure is a round one ("575 million
 # years ago"), so it is never shifted: -575000000 stays "575,000,000 BCE".
 DEEP_TIME = -100_000
-# "Unknown" written as a year by contributed data; never shifted either
+# "Unknown" written as a year by contributed data: not shifted there. In authority data the same
+# figures are real years and are (the 2026-12-25 rebuild shifted them), so use ``contributed_*``
+# for contributed records only.
 PLACEHOLDERS = frozenset({-9999, -10000, -99999})
 
 
 def to_historical(y):
     """An astronomical year in historical numbering (0 -> -1, -499 -> -500)."""
-    return y if y is None or y > 0 or y <= DEEP_TIME or y in PLACEHOLDERS else y - 1
+    return y if y is None or y > 0 or y <= DEEP_TIME else y - 1
 
 
 def to_astronomical(y):
     """A historical year in astronomical numbering (-500 -> -499). Historical numbering has
     no year 0; a 0 is returned unchanged."""
-    return y + 1 if y is not None and DEEP_TIME < y < 0 and y not in PLACEHOLDERS else y
+    return y + 1 if y is not None and DEEP_TIME < y < 0 else y
+
+
+def contributed_to_historical(y):
+    return y if y in PLACEHOLDERS else to_historical(y)
+
+
+def contributed_to_astronomical(y):
+    return y if y in PLACEHOLDERS else to_astronomical(y)
 
 
 def digits(y: int) -> str:
@@ -80,12 +90,14 @@ def historical_record(record):
     returned as it is."""
     if not isinstance(record, dict):
         return record
-    if str(record.get("place_id", "")).split(":", 1)[0] not in ASTRONOMICAL_NAMESPACES:
+    namespace = str(record.get("place_id", "")).split(":", 1)[0]
+    if namespace not in ASTRONOMICAL_NAMESPACES:
         return record
+    convert = contributed_to_historical if namespace == "whg" else to_historical
 
     def walk(node):
         if isinstance(node, dict):
-            return {k: _shift_years(v, to_historical) if k in _YEAR_KEYS else walk(v)
+            return {k: _shift_years(v, convert) if k in _YEAR_KEYS else walk(v)
                     for k, v in node.items()}
         if isinstance(node, list):
             return [walk(v) for v in node]

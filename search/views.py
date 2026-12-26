@@ -25,7 +25,7 @@ from datasets.tasks import get_bounds_filter
 from places.models import Place, PlaceGeom
 from sitemap.models import Toponym
 from utils.regions_countries import get_regions_countries
-from utils.years import ASTRONOMICAL_NAMESPACES, to_historical
+from utils.years import ASTRONOMICAL_NAMESPACES, contributed_to_historical, to_historical
 from whg.settings import STANDARD_FIELDS
 
 logger = logging.getLogger(__name__)
@@ -538,8 +538,10 @@ def _registry_version() -> str:
 
 def _app_years(namespace, extent):
     """A registry ``temporal_extent`` in the app's year numbering (place#369)."""
-    if str(namespace).split(':', 1)[0] in ASTRONOMICAL_NAMESPACES:
-        return [to_historical(y) for y in extent or []]
+    base = str(namespace).split(':', 1)[0]
+    if base in ASTRONOMICAL_NAMESPACES:
+        convert = contributed_to_historical if base == 'whg' else to_historical
+        return [convert(y) for y in extent or []]
     return extent or []
 
 

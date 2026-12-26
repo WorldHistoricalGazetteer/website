@@ -19,7 +19,7 @@ from django.utils import timezone
 from datasets.models import Dataset, DatasetFile
 from datasets.place_types import aat_id_from_identifier, fclasses_for_aat
 from datasets.utils import aliasIt, ccodesFromGeom
-from utils.years import to_historical
+from utils.years import contributed_to_historical
 from validation.placeholders import is_placeholder_link
 from main.models import Log
 from places.models import PlaceGeom, PlaceWhen, PlaceLink, PlaceRelated, PlaceDescription, PlaceDepiction, PlaceName, \
@@ -632,7 +632,7 @@ def parse_dates(feature):
     timespans = []
 
     def in_app_numbering(year):
-        return to_historical(year)
+        return contributed_to_historical(year)
 
     def reduce_timespan_to_years(timespan):
 

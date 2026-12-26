@@ -22,6 +22,8 @@ export function isAstronomicalSource(source) {
 export function tileYear(namespace, year) {
 	if (year == null || !isAstronomicalSource(namespace)) return year;
 	const y = Number(year);
+	// Contributed data writes "unknown" as these; they were not shifted (utils/years.py).
+	if (String(namespace).startsWith('whg') && [-9999, -10000, -99999].includes(y)) return year;
 	return Number.isFinite(y) && Math.abs(y) !== 9999 ? toHistorical(y) : year;
 }
 

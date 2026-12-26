@@ -50,7 +50,7 @@ class DeepTimeTests(SimpleTestCase):
         for y in (-575_000_000, -1_626_050, -100_000):
             self.assertEqual(to_historical(y), y)
             self.assertEqual(to_astronomical(y), y)
-        self.assertEqual(to_historical(-99_998), -99_999)
+        self.assertEqual(to_historical(-99_999), -100_000)
         self.assertEqual(to_historical(-499), -500)
 
 
@@ -74,6 +74,11 @@ class GatewayRecordTests(SimpleTestCase):
         for pid in ("chgis:1", "clio:2"):
             out = years.historical_record({"place_id": pid, "temporal_range": [-220, 10]})
             self.assertEqual(out["temporal_range"], [-221, 10])
+
+    def test_placeholders_are_kept_for_contributed_records_only(self):
+        for pid, expected in (("whg:5:a", [-9999, -501]), ("pl:1", [-10000, -501])):
+            out = years.historical_record({"place_id": pid, "temporal_range": [-9999, -500]})
+            self.assertEqual(out["temporal_range"], expected)
 
     def test_other_namespaces_are_read_as_they_are(self):
         for pid in ("gn:1", "osm:2"):
