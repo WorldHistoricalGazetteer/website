@@ -2024,12 +2024,16 @@ def reconcile_place_es(query, user=None, hidden=None):
     # 4. Deduplicate (legacy first, so the local record with its full name apparatus wins).
     #    Keys come from whg_identity_keys, which reduces a WHG place to its place key
     #    whichever path returned it — the two paths name it differently otherwise.
-    seen_ids = set()
+    # The legacy record carries no `confidence`; where the gateway matched the same place, keep its
+    # measure rather than discarding it with the duplicate (place#214).
+    kept = {}
     deduped = []
     for hit, key in zip(all_hits, whg_identity_keys(all_hits)):
-        if key not in seen_ids:
-            seen_ids.add(key)
+        if key not in kept:
+            kept[key] = hit
             deduped.append(hit)
+        elif kept[key].get("_confidence") is None and hit.get("_confidence") is not None:
+            kept[key]["_confidence"] = hit["_confidence"]
 
     # 5. Re-sort by score descending
     deduped.sort(key=lambda h: h.get("_score", 0), reverse=True)

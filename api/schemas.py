@@ -325,13 +325,26 @@ containers as absence of data — which is the failure this whole section exists
 
 | Field | Notes |
 |---|---|
-| `confidence` | **Absolute** match quality, 0–100, comparable between queries. ⚠️ **Measures the NAME match only and carries no geographic term** — it cannot tell you this is the right *place*. **Omitted entirely when unmeasured**, so test for presence before thresholding. |
+| `confidence` | **Absolute** match quality, 0–100, comparable between queries. ⚠️ **Measures the NAME match only and carries no geographic term** — it cannot tell you this is the right *place*. **Omitted entirely when unmeasured**, so test for presence before thresholding; see below. |
 | `namespace` | Source gazetteer (`gn`, `osm`, `whg`, …). Look it up in root `attribution` for its licence. |
 | `ccodes` | Country codes as the source recorded them. |
 | `repr_point` | ⚠️ **`[lng, lat]`** — longitude first, GeoJSON order. Guaranteed to lie inside the candidate's own geometry, so it is a cheap post-filter when a containment scope is coarser than you want. |
 | `has_geom` | `true` iff the place has a full **polygon** and can itself serve as a `contained_in` region. ⚠️ Check this before adopting a candidate as a parent: `gn` and `tgn` records have **no** polygons, and `gn` is often top-ranked. |
 | `alt_names` | Variant toponyms, any language. |
 | `place_types`, `wikipedia` | Frequently `[]`. |
+
+#### When `confidence` is present
+
+A candidate carries it when **all** of these hold:
+
+* `mode` is `fuzzy` (the default) or `phonetic`;
+* the query names a place (a search by area alone measures no name);
+* the gateway matched the candidate. A candidate in namespace `whg` that only the older WHG index
+  matched has none. That index is not consulted when a query is limited to an area (`contained_in`,
+  `bbox`, or `lat`/`lng`/`radius`) or when `namespaces` leaves out `whg`.
+
+So one response can hold candidates with and without it. **Do not discard a candidate because
+`confidence` is absent**; judge it by its name, as in step 2 below.
 
 #### Detecting an ambiguous match from fields already above
 
