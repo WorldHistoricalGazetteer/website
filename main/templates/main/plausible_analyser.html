@@ -239,13 +239,27 @@ can init, whatever order their sections appear in.{% endcomment %}
       </table>
     </div>
 
+    <details class="mt-3"><summary class="small text-muted">Contributed datasets, one by one</summary>
+      <table class="table table-sm mb-0 an-cov-tbl">
+        <thead><tr><th>Dataset</th><th class="text-end">Records</th><th class="text-end">Countries</th>
+          <th class="text-end">No country</th><th class="text-end">Undated</th></tr></thead>
+        <tbody>
+        {% for b in coverage.by_dataset %}
+          <tr><td>{{ b.name }}</td><td class="text-end an-bd-num">{{ b.records|intcomma }}</td>
+            <td class="text-end an-bd-num">{{ b.countries }}</td>
+            <td class="text-end an-bd-num">{{ b.uncoded_pct }}%</td>
+            <td class="text-end an-bd-num">{{ b.undated_pct }}%</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </details>
     <details class="mt-3"><summary class="small text-muted">Reference sources in the index, for comparison</summary>
       <table class="table table-sm mb-0 an-cov-tbl">
         <thead><tr><th>Source</th><th class="text-end">Records</th><th class="text-end">Countries</th>
           <th class="text-end">No country</th><th class="text-end">Undated</th></tr></thead>
         <tbody>
         {% for b in coverage.baseline %}
-          <tr><td>{{ b.namespace }}</td><td class="text-end an-bd-num">{{ b.records|intcomma }}</td>
+          <tr><td>{{ b.name }}</td><td class="text-end an-bd-num">{{ b.records|intcomma }}</td>
             <td class="text-end an-bd-num">{{ b.countries }}</td>
             <td class="text-end an-bd-num">{{ b.uncoded_pct }}%</td>
             <td class="text-end an-bd-num">{{ b.undated_pct }}%</td></tr>

@@ -105,12 +105,17 @@ def summarise(payload, public_datasets, areas, names, country_region, region_mem
     histogram.append({'label': 'Undated', 'records': undated,
                       'pct': round(100 * undated / max_period, 1)})
 
-    baseline = [{'namespace': d.get('dataset_id'), 'records': d.get('total', 0),
-                 'undated_pct': _pct(d.get('undated', 0), d.get('total', 0)),
-                 'uncoded_pct': _pct((d.get('uncoded') or {}).get('total', 0), d.get('total', 0)),
-                 'countries': len(d.get('countries') or {})}
-                for d in rows if not str(d.get('dataset_id', '')).startswith('whg')]
+    def row(d, name):
+        return {'name': name, 'records': d.get('total', 0),
+                'undated_pct': _pct(d.get('undated', 0), d.get('total', 0)),
+                'uncoded_pct': _pct((d.get('uncoded') or {}).get('total', 0), d.get('total', 0)),
+                'countries': len(d.get('countries') or {})}
+
+    baseline = [row(d, d.get('dataset_id')) for d in rows
+                if not str(d.get('dataset_id', '')).startswith('whg')]
     baseline.sort(key=lambda r: -r['records'])
+    contributed = [row(d, public_datasets[d['dataset_id']]) for d in mine]
+    contributed.sort(key=lambda r: (-r['records'], r['name']))
 
     indexed = {d['dataset_id'] for d in mine}
     covered = {c for c, n in recs.items() if n}
@@ -140,4 +145,5 @@ def summarise(payload, public_datasets, areas, names, country_region, region_mem
         'no_data_countries': no_data,
         'no_data_count': len(no_data),
         'baseline': baseline,
+        'by_dataset': contributed,
     }

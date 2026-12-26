@@ -54,7 +54,8 @@ class SummariseTests(SimpleTestCase):
                          [('100 BCE–0', 0), ('1801–1900', 6), ('Undated', 4)])
 
     def test_baseline_holds_reference_sources_only(self):
-        self.assertEqual([b['namespace'] for b in _summary()['baseline']], ['gn'])
+        self.assertEqual([b['name'] for b in _summary()['baseline']], ['gn'])
+        self.assertEqual([(b['name'], b['records']) for b in _summary()['by_dataset']], [('One', 10)])
 
 
 @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
