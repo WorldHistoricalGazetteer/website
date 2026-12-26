@@ -286,6 +286,14 @@ class GazetteerRegistryEntryQuerySet(models.QuerySet):
             visible |= models.Q(status='embargoed')
         return self.filter(visible)
 
+    def gateway_namespaces(self, user):
+        """Namespaces an unrestricted gateway search covers, as far as ``user`` may know them:
+        the visible authority rows that hold records (place#403)."""
+        return (self.visible_to(user)
+                .filter(entry_class='authority', record_count__gt=0)
+                .exclude(namespace='')
+                .values_list('namespace', flat=True))
+
     def hidden_namespaces_for(self, user):
         """Namespaces under an embargo this ``user`` may not see (place#218).
 

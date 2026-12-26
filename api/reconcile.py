@@ -1984,6 +1984,12 @@ def reconcile_place_es(query, user=None, hidden=None):
         # Present-in-results, a subset of the above but authoritative when the
         # request was unrestricted and the gateway echoed `[]` for `searched`.
         searched.update(crc_meta["namespaces"])
+    # place#403 — an unrestricted request is echoed as `[]`, and the ids in the hits then name only
+    # the sources that MATCHED. Every gateway-served source was searched, less what it excluded.
+    if crc_namespaces is None and gw_searched == [] and not gw_error:
+        from api.models import GazetteerRegistryEntry
+        searched.update(set(GazetteerRegistryEntry.objects.gateway_namespaces(user))
+                        - set(crc_meta.get("namespaces_excluded") or ()))
     # place#218 — never name an embargoed namespace here. Reporting it as searched discloses its
     # existence, which is exactly what the embargo is for: a caller who cannot see the gazetteer in
     # `/api/sources/` must not learn of it from a reconciliation response. This also keeps the root
