@@ -266,6 +266,28 @@ DEFAULT_SEARCH_SIZE = 100
 _WILDCARD_CHARS = re.compile(r"\\.|([*?])", re.DOTALL)
 
 
+def crc_coverage(user=None, mode: str = "evidence") -> tuple[dict | None, str]:
+    """``GET /api/coverage``: record counts per dataset, country and period (place#179).
+
+    Returns ``(payload, "ready")``, or ``(None, state)`` with state ``"computing"`` (the gateway
+    has not finished its first build), ``"disabled"`` or ``"unavailable"``. Never raises."""
+    if not _is_enabled(user):
+        return None, "disabled"
+    try:
+        resp = requests.get(f"{_gateway_url()}/api/coverage", params={"mode": mode},
+                            headers=_headers(), timeout=max(_timeout(), 30))
+        if resp.status_code == 202:
+            return None, "computing"
+        resp.raise_for_status()
+        data = resp.json()
+        if data.get("status") == "ready":
+            return data, "ready"
+        return None, "computing"
+    except (requests.RequestException, ValueError, AttributeError) as e:
+        logger.warning("CRC gateway /api/coverage failed: %s", e)
+        return None, "unavailable"
+
+
 def has_wildcard(text: str) -> bool:
     """True when ``text`` contains an unescaped ``*`` or ``?`` (a backslash escapes the next character,
     so ``caf\\?`` is the literal text ``caf?``). The same rule as the gateway's ``wildcard.has_wildcard``."""

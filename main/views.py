@@ -24,6 +24,7 @@ from django.views.generic import ListView, CreateView, UpdateView, DeleteView
 from django.views.generic.base import TemplateView
 
 from areas.models import Area
+from main import coverage
 from .forms import CommentModalForm, ContactForm, AnnouncementForm, VolunteerForm, InviteForm
 
 logger = get_task_logger(__name__)
@@ -1477,156 +1478,41 @@ def _m49_country_regions():
     return _M49
 
 
-_COVERAGE_CACHE_KEY = 'analytics:contributed_coverage:v1'
+_COVERAGE_CACHE_KEY = 'analytics:coverage:v2'
 
 
-def _contributed_coverage():
-    """Geographic coverage of *contributed* datasets — public, non-core, non-authority —
-    for the Analytics page, so we can see where community data is thin.
+def _country_areas():
+    """{ISO2: land area in km²} from WHG's country polygons."""
+    from django.db import connection
+    with connection.cursor() as cur:
+        cur.execute("""SELECT iso, (ST_Area(mpoly::geography) / 1e6)::int
+                         FROM countries WHERE mpoly IS NOT NULL""")
+        return {iso: km2 for iso, km2 in cur.fetchall() if iso}
 
-    INTERIM: this reads Postgres, which is the narrower source. The index carries
-    country codes for 97.15% of 51.2M places (place#173) against 72.1% of the
-    contributed places here, so these figures understate real coverage by more than a
-    quarter. place#179 tracks moving the panel onto an ES aggregation and adding
-    temporal-gap reporting; retire this helper then.
 
-    Not derived from the gazetteer registry's ``h3_coverage``, despite it looking like
-    the natural source: every ``whg:*`` registry row currently carries an identical copy
-    of the whole-namespace H3 union (631,841 cells apiece), so the registry cannot
-    distinguish one contributed dataset's footprint from another's.
-
-    Returns a dict for the template, or None on any error. Cached for 30 minutes — the
-    figures move only when a dataset is published, and the page is re-rendered on every
-    period switch."""
+def _coverage_panel(user):
+    """``(coverage, state)`` for the Analytics page: the gateway's counts of the search index
+    (place#179), arranged by ``main.coverage``. ``coverage`` is None unless ``state`` is
+    ``"ready"``. A ready result is cached for 30 minutes."""
     from django.core.cache import cache
     cached = cache.get(_COVERAGE_CACHE_KEY)
     if cached is not None:
-        return cached
-
-    from django.db import connection
-    import math
+        return cached, 'ready'
     try:
-        contributed = 'd.public AND d.core IS NOT TRUE'
-        with connection.cursor() as cur:
-            # (dataset, country) record counts — ~1,800 rows, so the rollups below are
-            # done in Python rather than as repeated DISTINCT aggregates in the DB.
-            cur.execute(f"""
-                SELECT x.dataset, x.cc, count(*)::int
-                  FROM (SELECT p.dataset, unnest(p.ccodes) AS cc
-                          FROM places p JOIN datasets d ON p.dataset = d.label
-                         WHERE {contributed}) x
-                 GROUP BY 1, 2
-            """)
-            pairs = cur.fetchall()
-            cur.execute(f"""
-                SELECT count(*)::int,
-                       count(*) FILTER (
-                           WHERE p.ccodes IS NULL OR cardinality(p.ccodes) = 0)::int,
-                       count(DISTINCT p.dataset)::int
-                  FROM places p JOIN datasets d ON p.dataset = d.label
-                 WHERE {contributed}
-            """)
-            total_records, no_country, datasets_with_places = cur.fetchone()
-            # Land area per country, so "thin" can mean thin *for its size* — a raw
-            # bottom-N is all micro-territories and says nothing about where to direct
-            # effort. ~0.4s over the 208 country polygons.
-            cur.execute("""
-                SELECT iso, (ST_Area(mpoly::geography) / 1e6)::int
-                  FROM countries WHERE mpoly IS NOT NULL
-            """)
-            areas = {iso: km2 for iso, km2 in cur.fetchall() if iso}
-
-        recs, dsets = {}, {}
-        for label, code, n in pairs:
-            code = (code or '').strip().upper()
-            # Contributed data holds a little junk in ccodes (e.g. a literal '""'),
-            # which would otherwise reach the map as an unusable region key.
-            if len(code) != 2 or not code.isalpha():
-                continue
-            recs[code] = recs.get(code, 0) + n
-            dsets.setdefault(code, set()).add(label)
-
-        names = _country_names()
+        from api.crc_client import crc_coverage
+        payload, state = crc_coverage(user=user)
+        if payload is None:
+            return None, state
+        public = {f'whg:{pk}': title for pk, title in
+                  Dataset.objects.filter(public=True).exclude(core=True).values_list('pk', 'title')}
         country_region, region_members = _m49_country_regions()
-
-        by_country = [{'code': c, 'name': names.get(c) or c, 'records': n,
-                       'datasets': len(dsets.get(c, ())),
-                       'region': country_region.get(c, '—')}
-                      for c, n in recs.items()]
-        by_country.sort(key=lambda r: (-r['records'], r['name']))
-
-        # Log-scaled green fills (distinct from the blue visitor choropleth); countries
-        # with no contributed records keep the map's default grey, so gaps read as gaps.
-        def _green(t):  # 0→pale, 1→deep, over #dcfce7 … #14532d
-            t = max(0.0, min(1.0, t))
-            r = round(220 + (20 - 220) * t)
-            g = round(252 + (83 - 252) * t)
-            b = round(231 + (45 - 231) * t)
-            return f'#{r:02x}{g:02x}{b:02x}'
-        logs = {c: math.log10(n + 1) for c, n in recs.items() if n > 0}
-        maxlog = max(logs.values()) if logs else 1
-        colors = {c: _green(lv / maxlog) for c, lv in logs.items()}
-
-        regions = []
-        for label, codes in region_members:
-            members = [c for c in codes if recs.get(c)]
-            regions.append({
-                'label': label,
-                # A place tagged with several countries counts once per country, so a
-                # region total can exceed its distinct-place count — a rounding-level
-                # effect here (only 866 of ~413k contributed places carry >1 country).
-                'records': sum(recs.get(c, 0) for c in codes),
-                'datasets': len({d for c in members for d in dsets.get(c, ())}),
-                'countries': len(members),
-                'countries_total': len(codes),
-                'empty': sorted((names.get(c) or c) for c in codes if not recs.get(c)),
-            })
-        regions.sort(key=lambda r: r['records'])
-        max_region = max([r['records'] for r in regions] or [0]) or 1
-        for r in regions:
-            r['pct'] = round(100 * r['records'] / max_region, 1)
-
-        # The outreach shortlist: countries big enough for the comparison to mean
-        # something (≥ LARGE_KM2), ranked by records per 100,000 km². Ranking on raw
-        # counts instead would just list micro-territories.
-        LARGE_KM2 = 100_000
-        sparse = []
-        for code, km2 in areas.items():
-            if km2 < LARGE_KM2 or code not in country_region:
-                continue
-            n = recs.get(code, 0)
-            sparse.append({'code': code, 'name': names.get(code) or code,
-                           'records': n, 'datasets': len(dsets.get(code, ())),
-                           'region': country_region.get(code, '—'), 'km2': km2,
-                           'density': round(100_000 * n / km2, 1)})
-        sparse.sort(key=lambda r: (r['density'], r['name']))
-
-        covered = set(recs)
-        no_data = sorted((names.get(c) or c) for c in country_region if c not in covered)
-        data = {
-            'datasets': Dataset.objects.filter(
-                public=True, core=False).count(),
-            'datasets_with_places': datasets_with_places,
-            'records': total_records,
-            'no_country': no_country,
-            'no_country_pct': round(100 * no_country / total_records, 1) if total_records else 0,
-            'countries': len(covered),
-            'countries_total': len(country_region) or len(covered),
-            'by_country': by_country,
-            'country_records': recs,
-            'country_colors': colors,
-            'regions': regions,
-            'top_countries': by_country[:12],
-            'sparse_countries': sparse[:15],
-            'no_data_countries': no_data,
-            'no_data_count': len(no_data),
-            'scale_max': max(recs.values()) if recs else 0,
-        }
+        data = coverage.summarise(payload, public, _country_areas(), _country_names(),
+                                  country_region, region_members)
         cache.set(_COVERAGE_CACHE_KEY, data, 1800)
-        return data
+        return data, 'ready'
     except Exception as e:  # noqa: BLE001 — never let coverage break the analytics page
-        logger.warning('Contributed-coverage aggregation failed: %s', e)
-        return None
+        logger.warning('Coverage panel failed: %s', e)
+        return None, 'unavailable'
 
 
 def _svg_area(series, w=820, h=190, pad=26):
@@ -1869,7 +1755,7 @@ def plausible_analyser_view(request):
 
     # Geographic coverage of contributed datasets — period-independent (it describes the
     # corpus, not the traffic), so it is computed once and cached.
-    coverage = _contributed_coverage()
+    coverage_data, coverage_state = _coverage_panel(request.user)
 
     sections = [
         {'title': 'Top pages', 'icon': 'fa-file-lines', 'pv': True, 'rows': pages},
@@ -1920,7 +1806,8 @@ def plausible_analyser_view(request):
         'topline': topline, 'per_site': per_site, 'chart': chart,
         'sections': sections, 'donuts': donuts,
         'country_map': country_map, 'country_colors': country_colors,
-        'coverage': coverage,
+        'coverage': coverage_data,
+        'coverage_state': coverage_state,
         'funnel': funnel, 'others': others, 'base_v': base_v,
         'myd_show_pct': myd_show_pct, 'myd_pct_min_base': MYD_PCT_MIN_BASE,
         'myd_beta_accounts': myd_beta_accounts, 'api_origin': api_origin,
