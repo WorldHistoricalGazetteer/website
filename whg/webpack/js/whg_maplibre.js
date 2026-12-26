@@ -202,10 +202,10 @@ maplibregl.Map.prototype.registerTemporalLayer = function (layerId) {
 maplibregl.Map.prototype.applyTemporalFilter = function (mode, fromYear, toYear) {
 	const registry = this._temporalBaseFilters;
 	if (!registry) return this;
-	const clause = temporalFilterClause(mode, fromYear, toYear);
 	for (const layerId of Object.keys(registry)) {
 		if (!this.getLayer(layerId)) { delete registry[layerId]; continue; }
 		try {
+			const clause = temporalFilterClause(mode, fromYear, toYear, this.getLayer(layerId).source);
 			this.setFilter(layerId, withTemporalClause(registry[layerId], clause));
 		} catch (e) {
 			console.warn('applyTemporalFilter: failed', layerId, e);

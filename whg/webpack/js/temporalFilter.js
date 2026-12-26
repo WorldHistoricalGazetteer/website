@@ -1,11 +1,29 @@
 // temporalFilter.js — the two-mode date-filter predicate (place#176, place#234).
 //
-// A PURE module on purpose: no imports, no side effects, no maplibregl. Both
+// A PURE module on purpose: nothing but the pure year helpers imported, no side effects, no maplibregl. Both
 // filter paths need it — whg_maplibre.js for the dynamic gazetteer layers and
 // heroMap.js for the base-style boundary layers — and heroMap must NOT import
 // whg_maplibre, which is its own webpack entry that the Atlas page already loads
 // separately: doing so bundled a second copy of it into atlas.bundle.js (+100 KB)
 // and would have evaluated its prototype patches and CSS twice.
+
+import { toAstronomical, toHistorical } from './years';
+
+// Tile sources whose years are astronomical (utils/years.py ASTRONOMICAL_NAMESPACES).
+// A source is named by its namespace, with an optional ``_suffix``; contributed
+// datasets (``whg-<id>``) are not converted.
+const ASTRONOMICAL = new Set(['wd', 'pl', 'tgn', 'tm', 'po', 'ohm']);
+
+export function isAstronomicalSource(source) {
+	return ASTRONOMICAL.has(String(source || '').split('_')[0]);
+}
+
+/** A tile's start/end year for display, historical. The open-end sentinels are kept. */
+export function tileYear(namespace, year) {
+	if (year == null || !isAstronomicalSource(namespace)) return year;
+	const y = Number(year);
+	return Number.isFinite(y) && Math.abs(y) !== 9999 ? toHistorical(y) : year;
+}
 
 // ── Two-mode temporal filtering of gazetteer tile layers (place#176 §3) ──
 //
@@ -46,11 +64,18 @@
  * @param {string} mode — ``off`` | ``possibly`` | ``definitely``
  * @param {number} fromYear — window start
  * @param {number} toYear — window end
+ * @param {string} [source] — the tile source drawn, which says how its years are numbered
  * @returns {Array|null} a MapLibre filter expression, or null when unfiltered
  */
-export function temporalFilterClause(mode, fromYear, toYear) {
+export function temporalFilterClause(mode, fromYear, toYear, source) {
 	if (mode !== 'possibly' && mode !== 'definitely') return null;
 	if (!Number.isFinite(fromYear) || !Number.isFinite(toYear)) return null;
+	// The window is historical; astronomical tiles are compared in their own numbering
+	// (place#369). Converting the window leaves the ±9999 sentinels untouched.
+	if (isAstronomicalSource(source)) {
+		fromYear = toAstronomical(fromYear);
+		toYear = toAstronomical(toYear);
+	}
 	if (mode === 'definitely') {
 		// No core ⇒ no window can ever be satisfied — the client's half of the
 		// gateway's ``unbounded_passes=False``. The ``has`` guards also keep

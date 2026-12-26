@@ -13,7 +13,7 @@
 
 import filterState from './filterState';
 import GazetteerInteraction from './gazetteerInteraction';
-import { temporalFilterClause, withTemporalClause } from './temporalFilter';
+import { temporalFilterClause, tileYear, withTemporalClause } from './temporalFilter';
 import { atlasNotice } from './atlasNotice.js';
 import { gazetteerBounds } from './gazetteerBounds.js';
 import { fitZoom } from './mapFraming.js';
@@ -823,8 +823,8 @@ class HeroMap {
                 name: props.name || '',
                 boundary: props.boundary,
                 namespace: props.namespace || sourceId.split('_')[0],
-                start: props.start,
-                end: props.end,
+                start: tileYear(props.namespace || sourceId, props.start),
+                end: tileYear(props.namespace || sourceId, props.end),
                 geometry,
                 toggle,
                 lngLat,
@@ -917,7 +917,7 @@ class HeroMap {
                 // than either replacing the other. Composing through the shared
                 // helper keeps this identical to the dynamic gazetteer layers,
                 // which reach it via registerTemporalLayer (place#234).
-                const clause = this._temporalClause();
+                const clause = this._temporalClause(source);
                 if (fillIds.includes(layerId) && valueFilter) {
                     this.map.setFilter(layerId, withTemporalClause(valueFilter, clause));
                 } else {
@@ -998,7 +998,7 @@ class HeroMap {
             const levelFilter = (boundaryValues && boundaryValues.length)
                 ? ['match', ['get', 'boundary'], boundaryValues, true, false]
                 : null;
-            const clause = opts.temporal ? this._temporalClause() : null;
+            const clause = opts.temporal ? this._temporalClause(source) : null;
             const features = this.map.querySourceFeatures(source, {
                 sourceLayer: source,
                 filter: withTemporalClause(levelFilter, clause),
@@ -1301,10 +1301,10 @@ class HeroMap {
      * The active date window as a MapLibre filter clause, or null when the filter
      * is off. The single source of truth for both filter paths (place#234).
      */
-    _temporalClause() {
+    _temporalClause(source) {
         if (!this._temporal) return null;
         const { mode, fromYear, toYear } = this._temporal;
-        return temporalFilterClause(mode, fromYear, toYear);
+        return temporalFilterClause(mode, fromYear, toYear, source);
     }
 
     /**
