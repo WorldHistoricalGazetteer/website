@@ -25,6 +25,7 @@ from datasets.tasks import get_bounds_filter
 from places.models import Place, PlaceGeom
 from sitemap.models import Toponym
 from utils.regions_countries import get_regions_countries
+from utils.years import ASTRONOMICAL_NAMESPACES, to_historical
 from whg.settings import STANDARD_FIELDS
 
 logger = logging.getLogger(__name__)
@@ -389,6 +390,7 @@ class AtlasPageView(TemplateView):
             )
         )
         for row in gazetteer_inventory:
+            row['temporal_extent'] = _app_years(row['namespace'], row['temporal_extent'])
             row['licence_pill'] = _licence_pill(row)
             row['csl_json'] = _csl_json(row)
             row['download'] = _authority_download(row)
@@ -534,6 +536,13 @@ def _registry_version() -> str:
     return f"{agg['m'].isoformat() if agg['m'] else '0'}|{agg['n']}"
 
 
+def _app_years(namespace, extent):
+    """A registry ``temporal_extent`` in the app's year numbering (place#369)."""
+    if namespace in ASTRONOMICAL_NAMESPACES:
+        return [to_historical(y) for y in extent or []]
+    return extent or []
+
+
 def atlas_registry_coverage(request):
     """Coverage maps for the Atlas Gazetteers filters, cached client-side in
     IndexedDB keyed by ``version``:
@@ -549,7 +558,7 @@ def atlas_registry_coverage(request):
     h3 = {}
     for g in rows:
         ns = g['namespace']
-        temporal[ns] = g['temporal_extent'] or []
+        temporal[ns] = _app_years(ns, g['temporal_extent'])
         h3[ns] = g['h3_coverage_coarse'] if g['h3_coverage_coarse'] else []
     return JsonResponse({
         'version': _registry_version(),

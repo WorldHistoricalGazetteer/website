@@ -26,6 +26,8 @@ import re
 import requests
 from django.conf import settings
 
+from utils.years import historical_record, to_astronomical
+
 logger = logging.getLogger("reconciliation")
 
 # The gateway's /api/reconcile accepts `size` in 1..500 (ReconcileRequest.size, le=500).
@@ -118,6 +120,13 @@ def crc_health(user=None, allow_anonymous: bool = False) -> bool:
 # Public API
 # ---------------------------------------------------------------------------
 
+def _historical_response(data, key="hits"):
+    """A gateway response with the years of its records in the app's numbering (place#369)."""
+    if isinstance(data, dict) and isinstance(data.get(key), list):
+        data = {**data, key: [historical_record(r) for r in data[key]]}
+    return data
+
+
 def crc_places(ids: list, user=None, meta: dict | None = None,
                allow_anonymous: bool = False) -> dict | None:
     """Call the CRC gateway ``POST /api/places`` and return the full response.
@@ -148,7 +157,7 @@ def crc_places(ids: list, user=None, meta: dict | None = None,
         url = f"{_gateway_url()}/api/places"
         resp = requests.post(url, json={"ids": ids}, headers=_headers(), timeout=_timeout())
         if 200 <= resp.status_code < 300:
-            return resp.json()
+            return _historical_response(resp.json(), "places")
         logger.warning("CRC gateway POST /api/places %s: %s",
                        resp.status_code, resp.text[:200])
         if meta is not None and resp.status_code not in (404, 422):
@@ -480,7 +489,11 @@ def crc_search_status(options: dict, user=None, meta: dict | None = None,
             body["temporal_mode"] = mode
 
     if meta is not None:
-        meta["request"] = body
+        meta["request"] = dict(body)  # in the app's year numbering: recipes are built from it
+    # The gateway compares years as sent, and the index is astronomical (place#369).
+    for k in ("start_year", "end_year"):
+        if k in body:
+            body[k] = to_astronomical(body[k])
 
     url = f"{_gateway_url()}/api/search"
     # attempt 0, then one retry reserved for a read timeout (see docstring).
@@ -490,7 +503,7 @@ def crc_search_status(options: dict, user=None, meta: dict | None = None,
                         "  (retry)" if attempt else "")
             resp = requests.post(url, json=body, headers=_headers(), timeout=_timeout())
             if 200 <= resp.status_code < 300:
-                return resp.json(), None
+                return _historical_response(resp.json()), None
             logger.warning("CRC gateway POST /api/search %s: %s",
                            resp.status_code, resp.text[:200])
             if resp.status_code == 422 and body.get("mode") == "wildcard":
@@ -738,9 +751,9 @@ def crc_reconcile_search(normalised_query: dict, user=None, namespaces: set[str]
     start = raw.get("start")
     end = raw.get("end")
     if start is not None:
-        body["start_year"] = int(start)
+        body["start_year"] = to_astronomical(int(start))
     if end is not None:
-        body["end_year"] = int(end)
+        body["end_year"] = to_astronomical(int(end))
     # With a year window, keep places that carry no dates at all instead of dropping them, and say
     # which bounds the window is tested against — as crc_search does. Until 2026-10-12 neither
     # reached /api/reconcile, so Map your Data's "undated places included" tick only affected the
@@ -852,6 +865,9 @@ def crc_genealogy(payload: dict, user=None) -> tuple[int, dict]:
     if not _is_enabled(user):
         return 503, {"error": _disabled_reason()}
     body = {k: payload[k] for k in GENEALOGY_FIELDS if k in payload}
+    for k in ("start_year", "end_year"):
+        if isinstance(body.get(k), int):
+            body[k] = to_astronomical(body[k])
     url = f"{_gateway_url()}/api/genealogy/place"
     try:
         resp = requests.post(url, json=body, headers=_headers(), timeout=max(_timeout(), 30))
@@ -963,7 +979,7 @@ def crc_fetch_places(place_ids: list[str], user=None,
     for place in data.get("places", data.get("hits", [])):
         pid = str(place.get("place_id", ""))
         if pid:
-            result[pid] = place
+            result[pid] = historical_record(place)
 
     return result
 

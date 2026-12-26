@@ -35,7 +35,7 @@ from rest_framework.views import APIView
 from periods.models import Period, Chrononym
 from datasets.models import Dataset
 from places.models import Place
-from utils.years import to_astronomical, to_historical
+from utils.years import to_historical
 from .authentication import AuthenticatedAPIView, TokenQueryOrBearerAuthentication
 from .crc_client import crc_reconcile_search, crc_suggest_search, crc_extend, _truthy_flag, GATEWAY_MAX_SIZE
 from concurrent.futures import ThreadPoolExecutor
@@ -761,11 +761,10 @@ class PeriodSuggestView(APIView):
         raw = {'namespaces': ['po'], 'mode': 'default' if q else 'fuzzy'}
         if ccodes:
             raw['countries'] = ccodes
-        # `po` is indexed as PeriodO numbers years (astronomical: -499 = 500 BCE); callers do not.
         if start is not None:
-            raw['start'] = to_astronomical(start)
+            raw['start'] = start
         if end is not None:
-            raw['end'] = to_astronomical(end)
+            raw['end'] = end
         if contained_in:
             raw['contained_in'] = [contained_in]
             raw['containment'] = 'fuzzy'

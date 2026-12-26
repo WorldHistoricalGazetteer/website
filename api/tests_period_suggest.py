@@ -58,11 +58,12 @@ class PeriodSuggestYearsTests(SimpleTestCase):
         self.assertEqual(got['place:po:a'], (-30, -1))
         self.assertEqual(got['place:po:b'], (-201300000, -145000000))
 
-    def test_the_asked_window_reaches_the_gateway_in_periodo_numbering(self):
+    def test_the_asked_window_is_passed_to_the_client_as_asked(self):
         request = RequestFactory().get('/reconcile/periods/suggest', {'q': 'x', 'start': '-500', 'end': '200'})
         with patch('api.reconcile.crc_reconcile_search', return_value=[]) as search, \
                 patch.object(PeriodSuggestView, 'authentication_classes', []), \
                 patch.object(PeriodSuggestView, 'throttle_classes', []):
             PeriodSuggestView.as_view()(request)
         raw = search.call_args.args[0]['raw']
-        self.assertEqual((raw['start'], raw['end']), (-499, 200))
+        # crc_client converts to the index's numbering; converting here too would shift twice
+        self.assertEqual((raw['start'], raw['end']), (-500, 200))

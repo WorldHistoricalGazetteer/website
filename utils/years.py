@@ -8,11 +8,13 @@ Two numberings are in use and a value read in the wrong one is a year out:
 Astronomical is the intended internal numbering. Not everything uses it yet, because most of
 the stored data being searched does not, so convert where a value crosses from one to the other:
 
-* astronomical: PeriodO (``periods`` app, index ``po``), OpenHistoricalMap, the Wikidata
-  query service, LPF / ISO 8601 date strings, Map your Data's parser;
-* historical: Wikidata's JSON dump (index ``wd``), Pleiades, TGN, Trismegistos, LP-TSV, and
-  the years the app itself takes and sends (search ``start``/``end``, the Atlas slider, locus
-  recipes, dataset scopes).
+* astronomical: the index for ``ASTRONOMICAL_NAMESPACES`` (since the 2026-12-25 rebuild),
+  PeriodO, the Wikidata query service, LPF / ISO 8601 date strings, Map your Data's parser;
+* historical: LP-TSV, and the years the app itself takes and shows (search ``start``/``end``,
+  the Atlas slider, locus recipes, dataset scopes).
+
+``api.crc_client`` converts between the two: years are sent to the gateway astronomical, and
+records from those namespaces come back historical.
 
 ``whg/webpack/js/years.js`` is the browser's twin of this module.
 """
@@ -48,3 +50,43 @@ def year_label(y: int) -> str:
     year through ``to_historical`` first."""
     y = int(y)
     return f"{digits(y)} BCE" if y < 0 else digits(y)
+
+
+# Index namespaces whose stored years are astronomical (place#369). The rest (chgis, clio, osm,
+# contributed ``whg`` records) are not established and are read as they are.
+ASTRONOMICAL_NAMESPACES = frozenset({"wd", "pl", "tgn", "tm", "po", "ohm"})
+
+# Gateway keys whose values are years.
+_YEAR_KEYS = ("timespans", "temporal_range", "temporal_core")
+
+
+def _shift_years(value, convert):
+    """``value`` with every integer year in it converted: ``[a, b]``, ``[{"start": a}]``,
+    ``[{"start": {"in": a}}]``, ``[[a, b]]``."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return convert(value)
+    if isinstance(value, list):
+        return [_shift_years(v, convert) for v in value]
+    if isinstance(value, dict):
+        return {k: _shift_years(v, convert) for k, v in value.items()}
+    return value
+
+
+def historical_record(record):
+    """A gateway place record or search hit with its years in the app's historical numbering,
+    where its namespace holds astronomical ones. Returns a new object; anything else is
+    returned as it is."""
+    if not isinstance(record, dict):
+        return record
+    if str(record.get("place_id", "")).split(":", 1)[0] not in ASTRONOMICAL_NAMESPACES:
+        return record
+
+    def walk(node):
+        if isinstance(node, dict):
+            return {k: _shift_years(v, to_historical) if k in _YEAR_KEYS else walk(v)
+                    for k, v in node.items()}
+        if isinstance(node, list):
+            return [walk(v) for v in node]
+        return node
+
+    return walk(record)

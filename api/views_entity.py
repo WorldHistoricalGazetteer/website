@@ -21,6 +21,7 @@ from rest_framework.throttling import AnonRateThrottle
 
 from api.authentication import AuthenticatedAPIView
 from api.crc_client import crc_fetch_places
+from utils.years import ASTRONOMICAL_NAMESPACES, to_astronomical
 from api.gateway_errors import GatewayUnavailable, raise_if_gateway_failed
 from api.download_file import (
     FileCache, stream_live, stream_from_file,
@@ -104,7 +105,7 @@ def _namespace_of(crc_place, obj_id):
         obj_id.split(":", 1)[0] if ":" in obj_id else "")
 
 
-def _crc_timespans_to_when(timespans_raw) -> dict:
+def _crc_timespans_to_when(timespans_raw, astronomical=False) -> dict:
     """Convert the gateway's ``timespans`` into an LPF ``when``.
 
     The gateway sends bare integer years — ``[{"start": 1744, "end": 1747}]``,
@@ -131,7 +132,9 @@ def _crc_timespans_to_when(timespans_raw) -> dict:
                 bounds[bound] = year
                 continue
             try:
-                bounds[bound] = {"in": str(int(year))}
+                # LPF is ISO 8601: undo the client's conversion to historical years (place#369)
+                year = to_astronomical(int(year)) if astronomical else int(year)
+                bounds[bound] = {"in": str(year)}
             except (TypeError, ValueError):
                 continue
         if bounds:
@@ -264,7 +267,7 @@ def _crc_place_to_lpf(crc_place: dict, request=None) -> dict:
         "descriptions": [],
         "depictions": [],
         "relations": [],
-        "when": _crc_timespans_to_when(timespans_raw),
+        "when": _crc_timespans_to_when(timespans_raw, place_id.split(":", 1)[0] in ASTRONOMICAL_NAMESPACES),
     }
 
     if fclasses:

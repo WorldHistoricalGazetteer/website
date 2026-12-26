@@ -7,6 +7,7 @@ from unittest import skipUnless
 from django.conf import settings
 from django.test import SimpleTestCase
 
+from utils import years
 from utils.years import to_astronomical, to_historical, year_label
 
 
@@ -51,3 +52,55 @@ class DeepTimeTests(SimpleTestCase):
             self.assertEqual(to_astronomical(y), y)
         self.assertEqual(to_historical(-99_999), -100_000)
         self.assertEqual(to_historical(-499), -500)
+
+
+class GatewayRecordTests(SimpleTestCase):
+    """Years are converted where they cross to and from the index (place#369)."""
+
+    def test_converted_namespaces_come_back_historical(self):
+        record = {"place_id": "pl:423025", "temporal_range": [-749, 2100], "temporal_core": [0, None],
+                  "timespans": [{"start": -752, "end": None}],
+                  "names": [{"label": "Roma", "timespans": [{"start": {"in": -499}}]}],
+                  "geometries": [{"timespans": [[-499, 14]]}]}
+        out = years.historical_record(record)
+        self.assertEqual(out["temporal_range"], [-750, 2100])
+        self.assertEqual(out["temporal_core"], [-1, None])
+        self.assertEqual(out["timespans"], [{"start": -753, "end": None}])
+        self.assertEqual(out["names"][0]["timespans"], [{"start": {"in": -500}}])
+        self.assertEqual(out["geometries"][0]["timespans"], [[-500, 14]])
+        self.assertEqual(record["temporal_range"], [-749, 2100])  # not changed in place
+
+    def test_other_namespaces_are_read_as_they_are(self):
+        for pid in ("chgis:1", "whg:5:a", "osm:2"):
+            record = {"place_id": pid, "temporal_range": [-749, 10]}
+            self.assertEqual(years.historical_record(record), record)
+
+    def test_search_sends_astronomical_and_reports_what_was_asked(self):
+        from unittest.mock import patch
+        from api import crc_client
+        meta = {}
+        with patch.object(crc_client, "_is_enabled", return_value=True), \
+                patch.object(crc_client, "_gateway_url", return_value="http://gateway"), \
+                patch.object(crc_client.requests, "post") as post:
+            post.return_value.status_code = 200
+            post.return_value.json.return_value = {
+                "hits": [{"place_id": "wd:Q220", "temporal_range": [-752, None]}]}
+            data, _ = crc_client.crc_search_status(
+                {"qstr": "Roma", "temporal": True, "start": -500, "end": 14}, meta=meta)
+        sent = post.call_args.kwargs["json"]
+        self.assertEqual((sent["start_year"], sent["end_year"]), (-499, 14))
+        self.assertEqual(meta["request"]["start_year"], -500)
+        self.assertEqual(data["hits"][0]["temporal_range"], [-753, None])
+
+    def test_reconcile_sends_astronomical(self):
+        from unittest.mock import patch
+        from api import crc_client
+        with patch.object(crc_client, "_is_enabled", return_value=True), \
+                patch.object(crc_client, "_gateway_url", return_value="http://gateway"), \
+                patch.object(crc_client.requests, "post") as post:
+            post.return_value.status_code = 200
+            post.return_value.json.return_value = {"hits": []}
+            crc_client.crc_reconcile_search(
+                {"query_text": "Roma", "raw": {"start": -500, "end": -1}, "size": 1})
+        sent = post.call_args.kwargs["json"]
+        self.assertEqual((sent["start_year"], sent["end_year"]), (-499, 0))

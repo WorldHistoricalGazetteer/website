@@ -16,6 +16,7 @@ is asserted against the body the fake actually received.
 import copy
 import json
 import os
+from utils.years import to_historical
 from unittest.mock import patch
 
 import requests
@@ -319,6 +320,8 @@ class ResolveRoundTripTests(LocusBase):
                 self.assertEqual(len(self.gateway.bodies), 1)
                 body = self.gateway.bodies[0]
                 # (1) the body the gateway got, re-read through the adapter, IS the recipe's retrieval
+                # the gateway is sent astronomical years, the recipe holds historical ones (place#369)
+                body = {k: to_historical(v) if k in ("start_year", "end_year") else v for k, v in body.items()}
                 again = lr.parse_recipe({**rec, "retrieval": lr.retrieval_from_search_body(body)})
                 self.assertEqual(again["retrieval"], rec["retrieval"])
                 # (2) the resolver echoes both
