@@ -274,7 +274,8 @@ def type_sanity(hit, record_fclasses, rules=None):
     if ns in ("wd", "tgn"):
         r = rules.get(ns) or {}
         keep_key, deny_key = ("keep_qids", "deny_qids") if ns == "wd" else ("keep_aat", "deny_aat")
-        ids = [str(t.get("identifier") or "") for t in types]
+        # bare code, or the URI ending in it once the index switches (place#305)
+        ids = [str(t.get("identifier") or "").rsplit("/", 1)[-1] for t in types]
         if any(i in set(r.get(keep_key) or []) for i in ids):
             return True, ""
         for i in ids:
