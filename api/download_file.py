@@ -641,6 +641,11 @@ def invalidate_and_rebuild_cache(obj_type, obj_id, filetype='lpf', force=False):
     # Throttling unless forced
     if not force and FileCache.should_throttle_rebuild(obj_type, obj_id, filetype=filetype):
         FileCache.mark_pending_rebuild(obj_type, obj_id, filetype=filetype)
+        # Only the REBUILD waits. The old file goes now, with any build that began before this
+        # change, or it is served for up to five minutes: the indexing job reads this export and
+        # would index the dataset as it was (place#372). Meanwhile downloads stream live.
+        result['cancelled_existing'] = FileCache.cancel_current_build(obj_type, obj_id, filetype=filetype)
+        result['deleted_cache'] = FileCache.delete_cache(obj_type, obj_id, filetype=filetype)
 
         last_time = float(redis_client.get(
             FileCache.get_last_rebuild_key(obj_type, obj_id, filetype=filetype)
